@@ -9,11 +9,15 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Literal
 
-CaptureMode = Literal["fullscreen", "region"]
+CaptureMode = Literal["fullscreen", "region", "window"]
 OverlayPosition = Literal["top_right", "top_left", "bottom_right", "bottom_left", "cursor"]
 EffortLevel = Literal["low", "medium", "high", "xhigh"]
+OutputFormat = Literal["short", "detailed", "raw"]
+ExecutionMode = Literal["parallel", "race", "fallback", "agy_only", "codex_only"]
+PresetExecutionMode = Literal["default", "parallel", "race", "fallback", "agy_only", "codex_only"]
+JudgeProvider = Literal["agy", "codex"]
 
-VALID_CAPTURE_MODES: tuple[CaptureMode, ...] = ("fullscreen", "region")
+VALID_CAPTURE_MODES: tuple[CaptureMode, ...] = ("fullscreen", "region", "window")
 VALID_OVERLAY_POSITIONS: tuple[OverlayPosition, ...] = (
     "top_right",
     "top_left",
@@ -22,6 +26,23 @@ VALID_OVERLAY_POSITIONS: tuple[OverlayPosition, ...] = (
     "cursor",
 )
 VALID_EFFORT_LEVELS: tuple[EffortLevel, ...] = ("low", "medium", "high", "xhigh")
+VALID_OUTPUT_FORMATS: tuple[OutputFormat, ...] = ("short", "detailed", "raw")
+VALID_EXECUTION_MODES: tuple[ExecutionMode, ...] = (
+    "parallel",
+    "race",
+    "fallback",
+    "agy_only",
+    "codex_only",
+)
+VALID_PRESET_EXECUTION_MODES: tuple[PresetExecutionMode, ...] = (
+    "default",
+    "parallel",
+    "race",
+    "fallback",
+    "agy_only",
+    "codex_only",
+)
+VALID_JUDGE_PROVIDERS: tuple[JudgeProvider, ...] = ("agy", "codex")
 
 
 @dataclass(frozen=True)
@@ -31,6 +52,10 @@ class PromptPreset:
     id: str
     name: str
     prompt: str
+    output_format: OutputFormat = "short"
+    execution_mode: PresetExecutionMode = "default"
+    auto_copy: bool = False
+    hotkey: str = ""
 
 
 @dataclass
@@ -53,6 +78,7 @@ def default_presets() -> list[PromptPreset]:
                 "Посмотри на скриншот и дай максимально краткий точный ответ. "
                 "Отвечай строго одной строкой в формате: Ответ: <твой ответ>."
             ),
+            output_format="short",
         ),
         PromptPreset(
             id="quiz",
@@ -61,22 +87,45 @@ def default_presets() -> list[PromptPreset]:
                 "Определи правильный вариант или ответ на вопрос со скриншота. "
                 "Верни строго одну строку в формате: Ответ: <номер/буква и краткий текст>."
             ),
+            output_format="short",
         ),
         PromptPreset(
             id="code",
             name="Код / Ошибка",
             prompt=(
-                "Найди суть ошибки или решение задачи по коду на скриншоте. "
-                "Ответь очень кратко в формате: Ответ: <причина или фикс>."
+                "Найди причину ошибки или решение задачи по коду на скриншоте. "
+                "Объясни кратко и структурированно, при необходимости приведи исправление."
             ),
+            output_format="detailed",
+        ),
+        PromptPreset(
+            id="explain",
+            name="Объясни подробно",
+            prompt=(
+                "Подробно и структурированно объясни содержимое скриншота: "
+                "ключевые идеи, детали и выводы."
+            ),
+            output_format="detailed",
         ),
         PromptPreset(
             id="translate",
             name="Перевод",
             prompt=(
                 "Переведи основной текст со скриншота на русский язык. "
-                "Ответь кратко в формате: Ответ: <перевод>."
+                "Верни только готовый перевод без пояснений."
             ),
+            output_format="raw",
+            auto_copy=False,
+        ),
+        PromptPreset(
+            id="ocr",
+            name="OCR / Текст",
+            prompt=(
+                "Точно распознай и перепиши весь видимый текст, код или таблицу со скриншота "
+                "без лишних комментариев."
+            ),
+            output_format="raw",
+            auto_copy=True,
         ),
     ]
 
@@ -109,6 +158,14 @@ class Settings:
         )
     )
     presets: list[PromptPreset] = field(default_factory=default_presets)
+    palette_hotkey: str = "Ctrl+Alt+Space"
+    clipboard_hotkey: str = "Ctrl+Alt+E"
+    toggle_overlay_hotkey: str = "Ctrl+Alt+H"
+    execution_mode: ExecutionMode = "parallel"
+    judge_provider: JudgeProvider = "agy"
+    exclude_from_capture: bool = False
+    persist_history: bool = True
+    history_limit: int = 200
 
     def get_active_preset(self) -> PromptPreset:
         """Возвращает активный пресет или первый доступный."""
@@ -136,10 +193,40 @@ def get_config_path() -> Path:
     return get_config_dir() / "settings.json"
 
 
-def _parse_effort(raw: object, fallback: EffortLevel) -> EffortLevel:
-    if isinstance(raw, str) and raw in VALID_EFFORT_LEVELS:
-        return raw
+def get_history_path() -> Path:
+    """Возвращает путь к файлу history.json."""
+    return get_config_dir() / "history.json"
+
+
+def resolve_execution_mode(settings: Settings, preset: PromptPreset) -> ExecutionMode:
+    """Определяет итоговый режим выполнения для пресета с учётом глобальной настройки."""
+    if preset.execution_mode != "default":
+        return preset.execution_mode
+    return settings.execution_mode
+
+
+def _parse_choice[T: str](raw: object, valid: tuple[T, ...], fallback: T) -> T:
+    if isinstance(raw, str):
+        for option in valid:
+            if raw == option:
+                return option
     return fallback
+
+
+def _parse_int(raw: object, fallback: int, min_value: int, max_value: int) -> int:
+    # В Python bool наследует int, поэтому отсекаем логические значения явно.
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+        return fallback
+    return max(min_value, min(max_value, int(raw)))
+
+
+def _parse_hotkey_string(raw: object, fallback: str, allow_empty: bool = False) -> str:
+    if not isinstance(raw, str):
+        return fallback
+    cleaned = raw.strip()
+    if not cleaned and not allow_empty:
+        return fallback
+    return cleaned
 
 
 def _parse_provider(raw: object, fallback: CliProviderConfig) -> CliProviderConfig:
@@ -152,13 +239,11 @@ def _parse_provider(raw: object, fallback: CliProviderConfig) -> CliProviderConf
         )
     enabled = raw.get("enabled", fallback.enabled)
     model = raw.get("model", fallback.model)
-    timeout = raw.get("timeout_seconds", fallback.timeout_seconds)
-    parsed_timeout = int(timeout) if isinstance(timeout, (int, float)) else fallback.timeout_seconds
     return CliProviderConfig(
         enabled=bool(enabled),
         model=str(model).strip() or fallback.model,
-        effort=_parse_effort(raw.get("effort"), fallback.effort),
-        timeout_seconds=max(5, min(300, parsed_timeout)),
+        effort=_parse_choice(raw.get("effort"), VALID_EFFORT_LEVELS, fallback.effort),
+        timeout_seconds=_parse_int(raw.get("timeout_seconds"), fallback.timeout_seconds, 5, 300),
     )
 
 
@@ -172,49 +257,88 @@ def _parse_presets(raw: object) -> list[PromptPreset]:
         preset_id = str(item.get("id", "")).strip()
         name = str(item.get("name", "")).strip()
         prompt = str(item.get("prompt", "")).strip()
-        if preset_id and name and prompt:
-            result.append(PromptPreset(id=preset_id, name=name, prompt=prompt))
+        if not (preset_id and name and prompt):
+            continue
+        # Мягкая миграция пресета "code": если формат не задан, включаем detailed.
+        default_format: OutputFormat = "detailed" if preset_id == "code" else "short"
+        raw_format = item.get("output_format") if "output_format" in item else None
+        output_format = _parse_choice(raw_format, VALID_OUTPUT_FORMATS, default_format)
+        execution_mode = _parse_choice(
+            item.get("execution_mode"), VALID_PRESET_EXECUTION_MODES, "default"
+        )
+        auto_copy = bool(item.get("auto_copy", False))
+        hotkey = _parse_hotkey_string(item.get("hotkey"), "", allow_empty=True)
+        result.append(
+            PromptPreset(
+                id=preset_id,
+                name=name,
+                prompt=prompt,
+                output_format=output_format,
+                execution_mode=execution_mode,
+                auto_copy=auto_copy,
+                hotkey=hotkey,
+            )
+        )
     return result or default_presets()
 
 
 def settings_from_dict(data: dict[str, object]) -> Settings:
     """Собирает валидированный объект Settings из словаря JSON."""
     defaults = Settings()
-    capture_raw = data.get("capture_mode")
-    capture_mode: CaptureMode = (
-        capture_raw
-        if isinstance(capture_raw, str) and capture_raw in VALID_CAPTURE_MODES
-        else defaults.capture_mode
+    capture_mode = _parse_choice(
+        data.get("capture_mode"), VALID_CAPTURE_MODES, defaults.capture_mode
     )
-    pos_raw = data.get("overlay_position")
-    overlay_position: OverlayPosition = (
-        pos_raw
-        if isinstance(pos_raw, str) and pos_raw in VALID_OVERLAY_POSITIONS
-        else defaults.overlay_position
+    overlay_position = _parse_choice(
+        data.get("overlay_position"), VALID_OVERLAY_POSITIONS, defaults.overlay_position
     )
     opacity_raw = data.get("overlay_opacity", defaults.overlay_opacity)
     opacity = (
-        float(opacity_raw) if isinstance(opacity_raw, (int, float)) else defaults.overlay_opacity
+        float(opacity_raw)
+        if isinstance(opacity_raw, (int, float)) and not isinstance(opacity_raw, bool)
+        else defaults.overlay_opacity
     )
-    hide_raw = data.get("auto_hide_seconds", defaults.auto_hide_seconds)
-    auto_hide = int(hide_raw) if isinstance(hide_raw, (int, float)) else defaults.auto_hide_seconds
+    auto_hide = _parse_int(data.get("auto_hide_seconds"), defaults.auto_hide_seconds, 0, 120)
     presets = _parse_presets(data.get("presets"))
     active_id = str(data.get("active_preset_id", defaults.active_preset_id)).strip()
     if all(p.id != active_id for p in presets):
         active_id = presets[0].id
-    hotkey = str(data.get("hotkey", defaults.hotkey)).strip() or defaults.hotkey
+    hotkey = _parse_hotkey_string(data.get("hotkey"), defaults.hotkey, allow_empty=False)
+    palette_hotkey = _parse_hotkey_string(
+        data.get("palette_hotkey"), defaults.palette_hotkey, allow_empty=True
+    )
+    clipboard_hotkey = _parse_hotkey_string(
+        data.get("clipboard_hotkey"), defaults.clipboard_hotkey, allow_empty=True
+    )
+    toggle_overlay_hotkey = _parse_hotkey_string(
+        data.get("toggle_overlay_hotkey"), defaults.toggle_overlay_hotkey, allow_empty=True
+    )
+    execution_mode = _parse_choice(
+        data.get("execution_mode"), VALID_EXECUTION_MODES, defaults.execution_mode
+    )
+    judge_provider = _parse_choice(
+        data.get("judge_provider"), VALID_JUDGE_PROVIDERS, defaults.judge_provider
+    )
+    history_limit = _parse_int(data.get("history_limit"), defaults.history_limit, 10, 1000)
 
     return Settings(
         hotkey=hotkey,
         capture_mode=capture_mode,
         overlay_position=overlay_position,
         overlay_opacity=max(0.4, min(1.0, opacity)),
-        auto_hide_seconds=max(0, min(120, auto_hide)),
+        auto_hide_seconds=auto_hide,
         autostart=bool(data.get("autostart", defaults.autostart)),
         active_preset_id=active_id,
         agy=_parse_provider(data.get("agy"), defaults.agy),
         codex=_parse_provider(data.get("codex"), defaults.codex),
         presets=presets,
+        palette_hotkey=palette_hotkey,
+        clipboard_hotkey=clipboard_hotkey,
+        toggle_overlay_hotkey=toggle_overlay_hotkey,
+        execution_mode=execution_mode,
+        judge_provider=judge_provider,
+        exclude_from_capture=bool(data.get("exclude_from_capture", defaults.exclude_from_capture)),
+        persist_history=bool(data.get("persist_history", defaults.persist_history)),
+        history_limit=history_limit,
     )
 
 
