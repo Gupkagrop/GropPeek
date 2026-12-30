@@ -94,13 +94,13 @@ class HistoryDialog(QDialog):
             f"""
             QTextBrowser {{
                 background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-                    stop:0 rgba(12, 17, 28, 228),
-                    stop:1 rgba(19, 26, 42, 212));
+                    stop:0 rgba(14, 16, 20, 235),
+                    stop:1 rgba(20, 23, 29, 225));
                 color: {TEXT_PRIMARY};
-                border: 1px solid rgba(255, 255, 255, 24);
-                border-top: 1px solid rgba(2, 5, 12, 235);
-                border-bottom: 1px solid rgba(255, 255, 255, 38);
-                border-radius: 10px;
+                border: 1px solid rgba(255, 255, 255, 18);
+                border-top: 1px solid rgba(0, 0, 0, 210);
+                border-bottom: 1px solid rgba(255, 255, 255, 24);
+                border-radius: 7px;
                 padding: 12px 14px;
                 font-size: 13px;
             }}

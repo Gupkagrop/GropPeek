@@ -72,7 +72,7 @@ class ActionPalette(QWidget):
         super().__init__(parent)
         self._source_buttons: dict[PaletteSource, QPushButton] = {}
         self._selected_source: PaletteSource = "fullscreen"
-        self._animator = GlassEntranceAnimator(self, start_offset=7.0, duration_ms=180)
+        self._animator = GlassEntranceAnimator(self, start_offset=5.0, duration_ms=160)
 
         self.setWindowFlags(
             Qt.WindowType.Tool
@@ -80,7 +80,7 @@ class ActionPalette(QWidget):
             | Qt.WindowType.WindowStaysOnTopHint
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
-        self.setFixedWidth(544)
+        self.setFixedWidth(536)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(
@@ -151,34 +151,31 @@ class ActionPalette(QWidget):
             f"""
             QListWidget {{
                 background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-                    stop:0 rgba(10, 14, 24, 180),
-                    stop:1 rgba(18, 24, 38, 165));
+                    stop:0 rgba(13, 15, 19, 195),
+                    stop:1 rgba(18, 20, 26, 185));
                 color: {TEXT_PRIMARY};
-                border: 1px solid rgba(255, 255, 255, 22);
-                border-top: 1px solid rgba(2, 5, 12, 220);
-                border-bottom: 1px solid rgba(255, 255, 255, 36);
-                border-radius: 10px;
-                padding: 5px;
+                border: 1px solid rgba(255, 255, 255, 18);
+                border-top: 1px solid rgba(0, 0, 0, 210);
+                border-bottom: 1px solid rgba(255, 255, 255, 24);
+                border-radius: 7px;
+                padding: 4px;
                 outline: none;
                 font-size: 13px;
             }}
             QListWidget::item {{
                 padding: 7px 10px;
-                border-radius: 7px;
+                border-radius: 6px;
                 margin: 1px 0;
                 border: 1px solid transparent;
             }}
             QListWidget::item:selected {{
-                background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-                    stop:0 rgba(56, 189, 248, 76),
-                    stop:1 rgba(14, 165, 233, 46));
-                color: #E0F2FE;
-                border: 1px solid rgba(125, 211, 252, 125);
-                border-top: 1px solid rgba(224, 242, 254, 145);
+                background: rgba(255, 255, 255, 22);
+                color: #F9FAFB;
+                border: 1px solid rgba(255, 255, 255, 52);
                 font-weight: 600;
             }}
             QListWidget::item:hover:!selected {{
-                background: rgba(255, 255, 255, 18);
+                background: rgba(255, 255, 255, 10);
             }}
             """
             + TACTILE_SCROLLBAR_QSS
@@ -216,7 +213,7 @@ class ActionPalette(QWidget):
             painter,
             self.rect(),
             opacity=0.90,
-            radius=16.0,
+            radius=12.0,
             shadow_margin=SHADOW_MARGIN,
             y_offset=self._animator.float_offset,
         )

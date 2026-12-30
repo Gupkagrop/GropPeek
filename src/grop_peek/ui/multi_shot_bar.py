@@ -28,7 +28,7 @@ class MultiShotBar(QWidget):
         self._max_shots = 5
         self._count = 0
         self._pulse_strength = 0.0
-        self._animator = GlassEntranceAnimator(self, start_offset=-5.0, duration_ms=180)
+        self._animator = GlassEntranceAnimator(self, start_offset=-4.0, duration_ms=160)
 
         self._pulse_anim = QVariantAnimation(self)
         self._pulse_anim.setDuration(280)
@@ -65,7 +65,7 @@ class MultiShotBar(QWidget):
             QPushButton {
                 padding: 5px 10px;
                 font-size: 12px;
-                border-radius: 8px;
+                border-radius: 6px;
             }
             """
         )
@@ -116,18 +116,18 @@ class MultiShotBar(QWidget):
         self.set_count(0)
 
     def _apply_counter_style(self, glow: float) -> None:
-        bg_alpha = int(28 + 62 * glow)
-        border_alpha = int(42 + 165 * glow)
+        bg_alpha = int(14 + 34 * glow)
+        border_alpha = int(28 + 62 * glow)
         self._counter_label.setStyleSheet(
             f"""
             QLabel {{
-                background: rgba(56, 189, 248, {bg_alpha});
-                color: #E0F2FE;
-                border: 1px solid rgba(125, 211, 252, {border_alpha});
-                border-radius: 10px;
+                background: rgba(255, 255, 255, {bg_alpha});
+                color: #F3F4F6;
+                border: 1px solid rgba(255, 255, 255, {border_alpha});
+                border-radius: 6px;
                 padding: 4px 10px;
                 font-size: 12px;
-                font-weight: 700;
+                font-weight: 600;
             }}
             """
         )
@@ -143,7 +143,7 @@ class MultiShotBar(QWidget):
             painter,
             self.rect(),
             opacity=0.90,
-            radius=15.0,
+            radius=11.0,
             shadow_margin=SHADOW_MARGIN,
             y_offset=self._animator.float_offset,
         )

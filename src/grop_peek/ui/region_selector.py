@@ -17,7 +17,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QWidget
 
-from grop_peek.ui.theme import ACCENT, TEXT_PRIMARY
+from grop_peek.ui.theme import TEXT_PRIMARY
 
 _HINT_TEXT = "Выделите область  ·  Esc или ПКМ — отмена"
 
@@ -95,10 +95,10 @@ class RegionSelector(QWidget):
         painter.drawRoundedRect(pill_rect.translated(0.0, 2.0), radius, radius)
 
         bg_grad = QLinearGradient(pill_rect.topLeft(), pill_rect.bottomLeft())
-        bg_grad.setColorAt(0.0, QColor(28, 38, 58, 224))
-        bg_grad.setColorAt(1.0, QColor(13, 18, 29, 232))
+        bg_grad.setColorAt(0.0, QColor(24, 26, 32, 228))
+        bg_grad.setColorAt(1.0, QColor(14, 16, 20, 236))
         painter.setBrush(bg_grad)
-        painter.setPen(QPen(QColor(255, 255, 255, 62), 1.0))
+        painter.setPen(QPen(QColor(255, 255, 255, 42), 1.0))
         painter.drawRoundedRect(pill_rect, radius, radius)
 
         painter.setPen(QColor(TEXT_PRIMARY))
@@ -106,10 +106,10 @@ class RegionSelector(QWidget):
 
     @staticmethod
     def _draw_corner_brackets(painter: QPainter, rect: QRectF) -> None:
-        leg = min(12.0, rect.width() * 0.35, rect.height() * 0.35)
+        leg = min(10.0, rect.width() * 0.35, rect.height() * 0.35)
         if leg < 3.0:
             return
-        pen = QPen(QColor("#BAE6FD"), 2.5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
+        pen = QPen(QColor("#F9FAFB"), 2.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
         pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
         painter.setPen(pen)
 
@@ -131,7 +131,7 @@ class RegionSelector(QWidget):
         del event
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        painter.fillRect(self.rect(), QColor(8, 12, 22, 118))
+        painter.fillRect(self.rect(), QColor(10, 11, 14, 128))
 
         rect = self._selection_rect()
         if self._origin is None:
@@ -155,11 +155,11 @@ class RegionSelector(QWidget):
             painter.fillRect(rect, Qt.GlobalColor.transparent)
             painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
 
-            # Мягкий внешний ореол и чёткая рамка видоискателя
+            # Строгий внешний контур и тонкая серебристо-белая рамка видоискателя
             painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.setPen(QPen(QColor(56, 189, 248, 55), 4.0))
+            painter.setPen(QPen(QColor(0, 0, 0, 110), 2.5))
             painter.drawRect(sel)
-            painter.setPen(QPen(QColor(ACCENT), 1.5))
+            painter.setPen(QPen(QColor(243, 244, 246, 200), 1.0))
             painter.drawRect(sel)
 
             self._draw_corner_brackets(painter, sel)

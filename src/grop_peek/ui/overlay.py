@@ -52,7 +52,6 @@ from grop_peek.ui.effects import (
     paint_tactile_card,
 )
 from grop_peek.ui.theme import (
-    ACCENT,
     ERROR,
     SUCCESS,
     TACTILE_BTN_QSS,
@@ -114,8 +113,8 @@ QTextBrowser {{
     border: none;
     padding: 0px;
     font-size: 13px;
-    selection-background-color: {ACCENT};
-    selection-color: #071322;
+    selection-background-color: rgba(209, 213, 219, 85);
+    selection-color: #111317;
 }}
 """
     + TACTILE_SCROLLBAR_QSS
@@ -147,7 +146,7 @@ class _DragHandlePill(QWidget):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setFixedSize(38, 4)
+        self.setFixedSize(28, 3)
         self.setCursor(Qt.CursorShape.OpenHandCursor)
 
     def paintEvent(self, event: object) -> None:
@@ -155,8 +154,8 @@ class _DragHandlePill(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(255, 255, 255, 58))
-        painter.drawRoundedRect(self.rect(), 2.0, 2.0)
+        painter.setBrush(QColor(255, 255, 255, 28))
+        painter.drawRoundedRect(self.rect(), 1.5, 1.5)
         painter.end()
 
 
@@ -182,7 +181,7 @@ class _ProviderCard(QFrame):
         self._content_width = max(240, content_width)
         self._max_browser_height = max(80, max_browser_height)
         self._is_judge = is_judge
-        self._border_tint: QColor | None = QColor(ACCENT) if is_judge else None
+        self._border_tint: QColor | None = QColor("#94A3B8") if is_judge else None
         self._sweep_progress = 0.0
         self._answer_text = ""
         self._code_text: str | None = None
@@ -192,7 +191,7 @@ class _ProviderCard(QFrame):
         self.setFrameShape(QFrame.Shape.NoFrame)
 
         self._sweep_anim = QVariantAnimation(self)
-        self._sweep_anim.setDuration(360)
+        self._sweep_anim.setDuration(260)
         self._sweep_anim.setStartValue(0.0)
         self._sweep_anim.setEndValue(1.0)
         self._sweep_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
@@ -200,7 +199,7 @@ class _ProviderCard(QFrame):
         self._sweep_anim.finished.connect(self._on_sweep_finished)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(12, 9, 12, 10)
+        layout.setContentsMargins(11, 8, 11, 9)
         layout.setSpacing(5)
 
         top = QHBoxLayout()
@@ -211,9 +210,8 @@ class _ProviderCard(QFrame):
 
         title_text = "СУДЬЯ" if is_judge else provider.upper()
         self._title = QLabel(title_text)
-        title_color = "#BAE6FD" if is_judge else ACCENT
         self._title.setStyleSheet(
-            f"color: {title_color}; font-weight: 700; font-size: 11px; letter-spacing: 0.4px;"
+            f"color: {TEXT_PRIMARY}; font-weight: 700; font-size: 11px; letter-spacing: 0.5px;"
         )
         top.addWidget(self._title)
 
@@ -291,7 +289,7 @@ class _ProviderCard(QFrame):
         paint_tactile_card(
             painter,
             self.rect(),
-            radius=11.0,
+            radius=8.0,
             border_color=self._border_tint,
             sweep_progress=self._sweep_progress,
             is_judge=self._is_judge,
@@ -338,7 +336,7 @@ class _ProviderCard(QFrame):
             self._answer_text = result.text
             self._code_text = _extract_fenced_code(result.text)
             self._jewel.set_state("ok")
-            self._border_tint = QColor(ACCENT) if self._is_judge else QColor(SUCCESS)
+            self._border_tint = QColor("#94A3B8") if self._is_judge else None
             self._status.setText(f"{sec:.1f} с")
             self._status.setStyleSheet(f"color: {SUCCESS}; font-size: 11px; font-weight: 600;")
 
@@ -422,7 +420,7 @@ class AnswerOverlay(QWidget):
         self._custom_pos: QPoint | None = None
         self._drag_offset: QPoint | None = None
 
-        self._animator = GlassEntranceAnimator(self, start_offset=6.0, duration_ms=190)
+        self._animator = GlassEntranceAnimator(self, start_offset=4.0, duration_ms=160)
 
         self._hide_timer = QTimer(self)
         self._hide_timer.setSingleShot(True)
@@ -440,7 +438,7 @@ class AnswerOverlay(QWidget):
         )
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
-        self.setFixedWidth(560)
+        self.setFixedWidth(544)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(
@@ -527,11 +525,11 @@ class AnswerOverlay(QWidget):
         self._source_badge.setStyleSheet(
             f"""
             QLabel {{
-                background: rgba(255, 255, 255, 16);
+                background: rgba(255, 255, 255, 10);
                 color: {TEXT_MUTED};
-                border: 1px solid rgba(255, 255, 255, 28);
-                border-radius: 9px;
-                padding: 1px 8px;
+                border: 1px solid rgba(255, 255, 255, 20);
+                border-radius: 6px;
+                padding: 1px 7px;
                 font-size: 10px;
                 font-weight: 600;
             }}
@@ -548,11 +546,11 @@ class AnswerOverlay(QWidget):
         self._copied_badge.setStyleSheet(
             f"""
             QLabel {{
-                background-color: rgba(52, 211, 153, 30);
+                background-color: rgba(52, 211, 153, 18);
                 color: {SUCCESS};
-                border: 1px solid rgba(52, 211, 153, 105);
-                border-radius: 9px;
-                padding: 1px 8px;
+                border: 1px solid rgba(52, 211, 153, 62);
+                border-radius: 6px;
+                padding: 1px 7px;
                 font-size: 10px;
                 font-weight: 600;
             }}
@@ -595,7 +593,7 @@ class AnswerOverlay(QWidget):
         followup_layout.addWidget(self._followup_input, 1)
 
         self._followup_send_btn = QPushButton(self._followup_bar)
-        self._followup_send_btn.setIcon(build_send_icon("#071322", 14))
+        self._followup_send_btn.setIcon(build_send_icon("#111317", 14))
         self._followup_send_btn.setIconSize(QSize(14, 14))
         self._followup_send_btn.setFixedSize(32, 28)
         self._followup_send_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -605,7 +603,7 @@ class AnswerOverlay(QWidget):
             + """
             QPushButton {
                 padding: 0px;
-                border-radius: 8px;
+                border-radius: 6px;
             }
             QPushButton:pressed:enabled {
                 padding-top: 1px;
@@ -748,7 +746,7 @@ class AnswerOverlay(QWidget):
             painter,
             self.rect(),
             opacity=self._opacity,
-            radius=16.0,
+            radius=12.0,
             shadow_margin=SHADOW_MARGIN,
             y_offset=self._animator.float_offset,
         )
@@ -881,7 +879,7 @@ class AnswerOverlay(QWidget):
         self._opacity = max(0.4, min(1.0, opacity))
         self._auto_hide_seconds = max(0, auto_hide_seconds)
 
-        target_width = 620 if output_format in ("detailed", "raw") else 560
+        target_width = 604 if output_format in ("detailed", "raw") else 544
         self.setFixedWidth(target_width)
         content_width = target_width - 2 * SHADOW_MARGIN - 50
 
@@ -995,10 +993,10 @@ class AnswerOverlay(QWidget):
             self._consensus_badge.setStyleSheet(
                 f"""
                 QLabel {{
-                    background-color: rgba(52, 211, 153, 38);
+                    background-color: rgba(52, 211, 153, 18);
                     color: {SUCCESS};
-                    border: 1px solid rgba(52, 211, 153, 130);
-                    border-radius: 9px;
+                    border: 1px solid rgba(52, 211, 153, 62);
+                    border-radius: 6px;
                     padding: 1px 7px;
                     font-size: 10px;
                     font-weight: 600;
@@ -1012,10 +1010,10 @@ class AnswerOverlay(QWidget):
             self._consensus_badge.setStyleSheet(
                 f"""
                 QLabel {{
-                    background-color: rgba(251, 191, 36, 38);
+                    background-color: rgba(245, 158, 11, 20);
                     color: {WARNING};
-                    border: 1px solid rgba(251, 191, 36, 135);
-                    border-radius: 9px;
+                    border: 1px solid rgba(245, 158, 11, 68);
+                    border-radius: 6px;
                     padding: 1px 7px;
                     font-size: 10px;
                     font-weight: 600;
