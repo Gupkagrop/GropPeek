@@ -124,10 +124,11 @@ def _qimage_to_png_bytes(image: QImage) -> bytes:
         buffer.close()
 
 
-def _snapshot_clipboard(clipboard: QClipboard) -> tuple[str, QImage]:
+def _snapshot_clipboard(clipboard: QClipboard) -> tuple[str, QImage, bool]:
     """Снимает текущее текстовое или графическое содержимое буфера обмена."""
     text = ""
     image = QImage()
+    has_other_formats = False
     try:
         text = clipboard.text() or ""
     except Exception:
@@ -139,17 +140,28 @@ def _snapshot_clipboard(clipboard: QClipboard) -> tuple[str, QImage]:
                 image = candidate
         except Exception:
             image = QImage()
-    return text, image
+    if not text and image.isNull():
+        try:
+            mime = clipboard.mimeData()
+            has_other_formats = bool(mime is not None and mime.formats())
+        except Exception:
+            has_other_formats = False
+    return text, image, has_other_formats
 
 
-def _restore_clipboard(clipboard: QClipboard, prev_text: str, prev_image: QImage) -> None:
+def _restore_clipboard(
+    clipboard: QClipboard,
+    prev_text: str,
+    prev_image: QImage,
+    preserve_unknown: bool = False,
+) -> None:
     """Восстанавливает прежнее содержимое буфера обмена."""
     try:
         if not prev_image.isNull():
             clipboard.setImage(prev_image)
         elif prev_text:
             clipboard.setText(prev_text)
-        else:
+        elif not preserve_unknown:
             clipboard.clear()
     except Exception:
         return
@@ -191,7 +203,7 @@ def _send_inputs(user32: ctypes.WinDLL, events: list[_INPUT]) -> bool:
 
 def _wait_and_release_modifiers(user32: ctypes.WinDLL) -> None:
     """Коротко ждёт отпускания клавиш-модификаторов хоткея перед отправкой Ctrl+C."""
-    deadline = time.monotonic() + 0.12
+    deadline = time.monotonic() + 0.25
     while time.monotonic() < deadline:
         if all((int(user32.GetAsyncKeyState(vk)) & 0x8000) == 0 for vk in _ALL_MODIFIER_VKS):
             return
@@ -225,7 +237,7 @@ def capture_selection_or_clipboard() -> ClipboardCaptureResult:
     if clipboard is None:
         return ClipboardCaptureResult(kind="empty")
 
-    prev_text, prev_image = _snapshot_clipboard(clipboard)
+    prev_text, prev_image, has_other_formats = _snapshot_clipboard(clipboard)
 
     if sys.platform == "win32":
         try:
@@ -245,10 +257,20 @@ def capture_selection_or_clipboard() -> ClipboardCaptureResult:
                             except Exception:
                                 selected_text = ""
                             if selected_text:
-                                _restore_clipboard(clipboard, prev_text, prev_image)
+                                _restore_clipboard(
+                                    clipboard,
+                                    prev_text,
+                                    prev_image,
+                                    preserve_unknown=has_other_formats,
+                                )
                                 return ClipboardCaptureResult(kind="text", text=selected_text)
                     if last_seq != initial_seq:
-                        _restore_clipboard(clipboard, prev_text, prev_image)
+                        _restore_clipboard(
+                            clipboard,
+                            prev_text,
+                            prev_image,
+                            preserve_unknown=has_other_formats,
+                        )
         except Exception:
             pass
 

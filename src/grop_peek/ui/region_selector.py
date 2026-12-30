@@ -16,6 +16,23 @@ from PySide6.QtWidgets import QWidget
 from grop_peek.ui.theme import ACCENT
 
 
+def logical_rect_to_physical(
+    left: int,
+    top: int,
+    width: int,
+    height: int,
+    screen_left: int,
+    screen_top: int,
+    dpr: float,
+) -> tuple[int, int, int, int]:
+    """Переводит логический прямоугольник Qt в физические пиксели экрана."""
+    phys_left = screen_left + round((left - screen_left) * dpr)
+    phys_top = screen_top + round((top - screen_top) * dpr)
+    phys_w = max(1, round(width * dpr))
+    phys_h = max(1, round(height * dpr))
+    return (phys_left, phys_top, phys_w, phys_h)
+
+
 class RegionSelector(QWidget):
     """Прозрачное окно поверх рабочего стола для выбора прямоугольника мышью."""
 
@@ -98,6 +115,23 @@ class RegionSelector(QWidget):
             return
         global_left = self._virtual_rect.left() + rect.left()
         global_top = self._virtual_rect.top() + rect.top()
+        screen = QGuiApplication.screenAt(QPoint(global_left, global_top)) or (
+            QGuiApplication.primaryScreen()
+        )
+        if screen is not None:
+            # shortcut: cross-monitor mixed-DPI span uses the starting screen DPR
+            geom = screen.geometry()
+            phys_left, phys_top, phys_w, phys_h = logical_rect_to_physical(
+                global_left,
+                global_top,
+                rect.width(),
+                rect.height(),
+                geom.left(),
+                geom.top(),
+                float(screen.devicePixelRatio()),
+            )
+            self.selected.emit(phys_left, phys_top, phys_w, phys_h)
+            return
         self.selected.emit(global_left, global_top, rect.width(), rect.height())
 
     def keyPressEvent(self, event: QKeyEvent) -> None:

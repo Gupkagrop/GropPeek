@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import re
 
-from PySide6.QtCore import QEvent, QObject, QPoint, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QObject, QPoint, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (
     QColor,
     QCursor,
+    QDesktopServices,
+    QEnterEvent,
     QGuiApplication,
     QKeyEvent,
     QMouseEvent,
@@ -44,6 +46,8 @@ from grop_peek.ui.theme import (
 )
 
 _CODE_BLOCK_RE = re.compile(r"```(?:[A-Za-z0-9_+.-]*[ \t]*\r?\n)?(.*?)```", re.DOTALL)
+_FOLLOWUP_PLACEHOLDER_DEFAULT = "Уточнить вопрос… (Enter)"
+_FOLLOWUP_PLACEHOLDER_ADD_SHOT = "Скрин добавлен — введи вопрос и нажми Enter…"
 
 _ACTION_BTN_QSS = f"""
 QPushButton {{
@@ -112,6 +116,11 @@ def _copy_to_clipboard(text: str) -> None:
     clipboard = QGuiApplication.clipboard()
     if clipboard is not None:
         clipboard.setText(text)
+
+
+def is_safe_external_url(url: QUrl) -> bool:
+    """Разрешает открытие только безопасных веб-ссылок http/https."""
+    return url.scheme().lower() in ("http", "https")
 
 
 class _ProviderCard(QFrame):
@@ -194,13 +203,18 @@ class _ProviderCard(QFrame):
 
         self._browser = QTextBrowser(self)
         self._browser.setReadOnly(True)
-        self._browser.setOpenExternalLinks(True)
+        self._browser.setOpenExternalLinks(False)
+        self._browser.anchorClicked.connect(self._on_anchor_clicked)
         self._browser.setFrameShape(QFrame.Shape.NoFrame)
         self._browser.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self._browser.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self._browser.setStyleSheet(_BROWSER_QSS)
         self._browser.setVisible(False)
         layout.addWidget(self._browser)
+
+    def _on_anchor_clicked(self, url: QUrl) -> None:
+        if is_safe_external_url(url):
+            QDesktopServices.openUrl(url)
 
     def _on_copy(self) -> None:
         if not self._answer_text:
@@ -269,6 +283,19 @@ class _ProviderCard(QFrame):
         self._copy_btn.setVisible(False)
         self._copy_code_btn.setVisible(False)
 
+    def set_cancelled(self, reason: str) -> None:
+        """Помечает карточку как остановленную."""
+        self._answer_text = ""
+        self._code_text = None
+        self._browser.setVisible(False)
+        self._body.setVisible(True)
+        self._status.setText("Остановлен")
+        self._status.setStyleSheet(f"color: {TEXT_MUTED}; font-size: 11px; font-weight: 600;")
+        self._body.setText(reason)
+        self._body.setStyleSheet(f"color: {TEXT_MUTED}; font-size: 12px;")
+        self._copy_btn.setVisible(False)
+        self._copy_code_btn.setVisible(False)
+
 
 class AnswerOverlay(QWidget):
     """Компактное окно-оверлей с прогрессом, Markdown, судьёй и уточнением вопросов."""
@@ -287,8 +314,10 @@ class AnswerOverlay(QWidget):
         self._position: OverlayPosition = "top_right"
         self._output_format: OutputFormat = "short"
         self._pinned = False
+        self._hovered = False
         self._focusable = False
         self._exclude_from_capture = False
+        self._anchor_cursor: QPoint | None = None
         self._custom_pos: QPoint | None = None
         self._drag_offset: QPoint | None = None
 
@@ -433,7 +462,7 @@ class AnswerOverlay(QWidget):
         followup_layout.setSpacing(6)
 
         self._followup_input = QLineEdit(self._followup_bar)
-        self._followup_input.setPlaceholderText("Уточнить вопрос… (Enter)")
+        self._followup_input.setPlaceholderText(_FOLLOWUP_PLACEHOLDER_DEFAULT)
         self._followup_input.setStyleSheet(
             f"""
             QLineEdit {{
@@ -512,7 +541,7 @@ class AnswerOverlay(QWidget):
         self._update_pin_style()
         if checked:
             self._hide_timer.stop()
-        elif not self._progress.isVisible() and self._auto_hide_seconds > 0:
+        elif not self._progress.isVisible() and self._auto_hide_seconds > 0 and not self._hovered:
             self._hide_timer.start(self._auto_hide_seconds * 1000)
 
     def _set_focusable(self, focusable: bool) -> None:
@@ -567,6 +596,22 @@ class AnswerOverlay(QWidget):
     def showEvent(self, event: QShowEvent) -> None:
         super().showEvent(event)
         self._apply_exclude_from_capture()
+
+    def enterEvent(self, event: QEnterEvent) -> None:
+        self._hovered = True
+        self._hide_timer.stop()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event: QEvent) -> None:
+        self._hovered = False
+        if (
+            self.isVisible()
+            and not self._pinned
+            and not self._progress.isVisible()
+            and self._auto_hide_seconds > 0
+        ):
+            self._hide_timer.start(self._auto_hide_seconds * 1000)
+        super().leaveEvent(event)
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if (
@@ -637,7 +682,7 @@ class AnswerOverlay(QWidget):
         self._copied_badge.setVisible(False)
 
     def _reposition(self) -> None:
-        cursor = QCursor.pos()
+        cursor = self._anchor_cursor if self._anchor_cursor is not None else QCursor.pos()
         screen = QGuiApplication.screenAt(cursor) or QGuiApplication.primaryScreen()
         if screen is not None:
             avail = screen.availableGeometry()
@@ -700,6 +745,7 @@ class AnswerOverlay(QWidget):
         output_format: OutputFormat = "short",
         source_label: str = "",
         show_followup: bool = True,
+        show_add_shot: bool = True,
         clear_position: bool = False,
     ) -> None:
         """Открывает оверлей в режиме ожидания ответов."""
@@ -709,6 +755,9 @@ class AnswerOverlay(QWidget):
         if clear_position:
             self._custom_pos = None
             self._set_pinned(False)
+            self._anchor_cursor = QCursor.pos()
+        elif self._anchor_cursor is None:
+            self._anchor_cursor = QCursor.pos()
 
         self._output_format = output_format
         self._position = position
@@ -726,7 +775,10 @@ class AnswerOverlay(QWidget):
 
         self._consensus_badge.setVisible(False)
         self._judge_btn.setVisible(False)
+        self._add_shot_btn.setVisible(show_add_shot)
+        self._add_shot_btn.setEnabled(show_add_shot)
         self._followup_bar.setVisible(show_followup)
+        self._followup_input.setPlaceholderText(_FOLLOWUP_PLACEHOLDER_DEFAULT)
         self._progress.setRange(0, 0)
         self._progress.setVisible(True)
         self._clear_cards()
@@ -760,6 +812,8 @@ class AnswerOverlay(QWidget):
         *,
         output_format: OutputFormat = "short",
         source_label: str = "",
+        show_followup: bool = True,
+        show_add_shot: bool = True,
     ) -> None:
         """Отображает готовую запись (например, из истории трея)."""
         providers = [(r.provider, r.model) for r in results]
@@ -771,6 +825,8 @@ class AnswerOverlay(QWidget):
             auto_hide_seconds,
             output_format=output_format,
             source_label=source_label,
+            show_followup=show_followup,
+            show_add_shot=show_add_shot,
             clear_position=True,
         )
         for result in results:
@@ -783,6 +839,30 @@ class AnswerOverlay(QWidget):
         if card is not None:
             card.set_result(result)
             self._reposition()
+
+    def mark_provider_cancelled(self, provider: str, reason: str) -> None:
+        """Помечает карточку провайдера как остановленную."""
+        card = self._cards.get(provider)
+        if card is not None:
+            card.set_cancelled(reason)
+            self._reposition()
+
+    def update_source_and_focus_followup(
+        self,
+        source_label: str,
+        *,
+        can_add_more: bool = True,
+        focus_followup: bool = True,
+    ) -> None:
+        """Обновляет бейдж источника и при необходимости фокусирует поле уточнения."""
+        clean_source = source_label.strip()
+        self._source_badge.setText(clean_source)
+        self._source_badge.setVisible(bool(clean_source))
+        self._add_shot_btn.setEnabled(can_add_more)
+        self._followup_input.setPlaceholderText(_FOLLOWUP_PLACEHOLDER_ADD_SHOT)
+        if focus_followup:
+            self._activate_followup_input()
+        self._reposition()
 
     def set_consensus(self, report: ConsensusReport, can_judge: bool) -> None:
         """Обновляет бейдж консенсуса и видимость кнопки судьи."""
@@ -864,7 +944,7 @@ class AnswerOverlay(QWidget):
         self._judge_btn.setEnabled(True)
         self._progress.setVisible(False)
         self._reposition()
-        if not self._pinned and self._auto_hide_seconds > 0:
+        if not self._pinned and self._auto_hide_seconds > 0 and not self._hovered:
             self._hide_timer.start(self._auto_hide_seconds * 1000)
 
     def mark_finished(self, auto_copied: bool = False) -> None:
@@ -874,12 +954,17 @@ class AnswerOverlay(QWidget):
             self._copied_badge.setVisible(True)
             self._copied_timer.start(2500)
         self._reposition()
-        if not self._pinned and self._auto_hide_seconds > 0:
+        if not self._pinned and self._auto_hide_seconds > 0 and not self._hovered:
             self._hide_timer.start(self._auto_hide_seconds * 1000)
 
     def _on_copied(self, text: str) -> None:
         del text
-        if not self._pinned and self._auto_hide_seconds > 0 and self._hide_timer.isActive():
+        if (
+            not self._pinned
+            and self._auto_hide_seconds > 0
+            and self._hide_timer.isActive()
+            and not self._hovered
+        ):
             self._hide_timer.start(self._auto_hide_seconds * 1000)
 
     def dismiss(self) -> None:
@@ -888,6 +973,8 @@ class AnswerOverlay(QWidget):
         self._copied_timer.stop()
         self._copied_badge.setVisible(False)
         self._followup_input.clear()
+        self._followup_input.setPlaceholderText(_FOLLOWUP_PLACEHOLDER_DEFAULT)
+        self._anchor_cursor = None
         self._set_focusable(False)
         self._set_pinned(False)
         self.hide()
