@@ -36,6 +36,7 @@
   - Тесты (`tests/test_ui_widgets.py`): проверки аниматоров, остановки циклов, DWM-гардов, векторных иконок и offscreen `grab()`-рендера всех окон.
   - Hardening (`tests/conftest.py`, `ui/effects.py`, `app.py`): единая session-фикстура `qapp` с очисткой top-level виджетов и `DeferredDelete` (устранено падение PySide6/shiboken6 при выходе из pytest), `ctypes.wintypes.HWND` + пропуск `offscreen` в `apply_win11_dark_titlebar()` и `removeNativeEventFilter()` в `shutdown()`.
   - Полировка стиля (`Matte Smoked Instrument`): убран неоново-голубой глянец и ореолы; переход на нейтральное матово-дымчатое графитовое стекло, тонкие 1px фаски, платиновые монохромные CTA-клавиши, серебристый `GlassShimmerBar` (3 px), приглушённые `StatusJewel` (10×10) и строгий видоискатель `RegionSelector`.
+  - Иконка `.exe` (`assets/grop_peek.ico`, `scripts/build_exe.py`): сгенерирована Nano Banana в стиле `Matte Smoked Instrument`, вырезана с прозрачными скруглёнными углами в мультиразмерный ICO (16/24/32/48/64/256 px) и подключена через `--icon`.
 
 ## 3. Active Task (Current Focus)
 - **Feature:** Релиз GropPeek v0.4.0 завершён, проверен тестами, визуальным рендером и пересборкой `.exe`.

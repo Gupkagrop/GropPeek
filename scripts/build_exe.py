@@ -12,6 +12,7 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 ENTRYPOINT = PROJECT_ROOT / "src" / "grop_peek" / "__main__.py"
+ICON_PATH = PROJECT_ROOT / "assets" / "grop_peek.ico"
 DIST_DIR = PROJECT_ROOT / "dist"
 BUILD_DIR = PROJECT_ROOT / "build" / "pyinstaller"
 APP_NAME = "GropPeek"
@@ -97,6 +98,8 @@ def build_pyinstaller_command(onedir: bool) -> list[str]:
     ]
     for module in EXCLUDED_PYSIDE6_MODULES:
         command.extend(("--exclude-module", module))
+    if ICON_PATH.is_file():
+        command.extend(("--icon", str(ICON_PATH)))
     command.append(str(ENTRYPOINT))
     return command
 
