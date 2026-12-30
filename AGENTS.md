@@ -33,6 +33,7 @@
 - **Windows CLI resolution:** `codex` resolves to `.ps1`/`.cmd` in npm global dir; prefer `codex.cmd` or `shutil.which` with `CREATE_NO_WINDOW`.
 - **`agy` CLI prefix & `--print`:** `agy --print` consumes the immediately following argument as its prompt — always place `"--print", full_prompt` last. Also strip any leading `"Субагент"` prefix when extracting `Ответ: ...`.
 - **Temp screenshots:** Keep session PNGs alive while the overlay is open (follow-up, judge, `+ Скрин`), and delete via `safe_delete_files` on dismiss, new capture, or `shutdown()`.
+- **Subprocess pipe drain:** Never poll `proc.poll()` on piped subprocesses without draining `stdout`/`stderr` (Windows ~4 KB pipe buffer deadlocks); use `proc.communicate(input=..., timeout=...)` in a cancel/deadline loop.
 - **Do-Not-Touch:** `uv.lock` (edit only via `uv add`/`uv remove`).
 
 ## 6. Pre-Commit Gate

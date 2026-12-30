@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import ctypes
 import ctypes.wintypes
+import logging
 import sys
 import threading
 from collections.abc import Callable
@@ -78,6 +79,7 @@ _HOTKEY_PRESET_BASE_ID = 0x4800
 
 _INSTANCE_SOCKET = "grop_peek_single_instance_v1"
 _MAX_MULTI_SHOTS = 5
+_LOGGER = logging.getLogger(__name__)
 
 _SOURCE_LABELS: dict[str, str] = {
     "fullscreen": "Экран",
@@ -193,6 +195,7 @@ class GropPeekController(QObject):
         self._selector_purpose: str = "single"
         self._multi_shot_paths: list[Path] = []
         self._multi_shot_config: _PendingCaptureConfig | None = None
+        self._deferred_cleanup: set[Path] = set()
 
         self._registered_hotkey_ids: list[int] = []
 
@@ -883,14 +886,17 @@ class GropPeekController(QObject):
                 auto_copied = True
 
         self._overlay.mark_finished(auto_copied=auto_copied)
-        self._history.add(
-            preset_name=self._session.preset.name,
-            capture_mode=self._session.source_kind,
-            results=results_list,
-            source_kind=self._session.source_kind,
-            input_preview=self._session.input_preview,
-            output_format=self._session.preset.output_format,
-        )
+        try:
+            self._history.add(
+                preset_name=self._session.preset.name,
+                capture_mode=self._session.source_kind,
+                results=results_list,
+                source_kind=self._session.source_kind,
+                input_preview=self._session.input_preview,
+                output_format=self._session.preset.output_format,
+            )
+        except OSError as exc:
+            _LOGGER.warning("Не удалось сохранить историю на диск: %s", exc)
         self._tray.refresh(self._settings, self._history.items())
 
     def _on_followup_requested(self, question: str) -> None:
@@ -929,6 +935,18 @@ class GropPeekController(QObject):
         )
         self._launch_run(providers, payload, clear_position=False)
 
+    def _resolve_judge_provider(self) -> tuple[ProviderName, CliProviderConfig] | None:
+        preferred: ProviderName = self._settings.judge_provider
+        candidates: list[tuple[ProviderName, CliProviderConfig]] = (
+            [("agy", self._settings.agy), ("codex", self._settings.codex)]
+            if preferred == "agy"
+            else [("codex", self._settings.codex), ("agy", self._settings.agy)]
+        )
+        for name, cfg in candidates:
+            if cfg.enabled:
+                return name, cfg
+        return None
+
     def _on_judge_requested(self) -> None:
         if self._session is None or self._session.judge_running:
             return
@@ -937,8 +955,10 @@ class GropPeekController(QObject):
         if ok_count < 2:
             return
 
-        judge_provider: ProviderName = self._settings.judge_provider
-        judge_cfg = self._settings.agy if judge_provider == "agy" else self._settings.codex
+        resolved = self._resolve_judge_provider()
+        if resolved is None:
+            return
+        judge_provider, judge_cfg = resolved
         judge_prompt = build_judge_prompt(
             self._session.last_question,
             results_list,
@@ -1034,6 +1054,11 @@ class GropPeekController(QObject):
         self._active_providers.clear()
         self._active_payload = None
 
+    def _delete_deferred_paths(self, paths: list[Path]) -> None:
+        safe_delete_files(paths)
+        for path in paths:
+            self._deferred_cleanup.discard(path)
+
     def _cleanup_active_session(self, *, defer_if_busy: bool) -> None:
         had_busy_workers = self._pending_count > 0 or (
             self._session is not None and self._session.judge_running
@@ -1046,7 +1071,8 @@ class GropPeekController(QObject):
         if not paths:
             return
         if defer_if_busy and had_busy_workers:
-            QTimer.singleShot(400, lambda p=paths: safe_delete_files(p))
+            self._deferred_cleanup.update(paths)
+            QTimer.singleShot(400, lambda p=paths: self._delete_deferred_paths(p))
         else:
             safe_delete_files(paths)
 
@@ -1137,6 +1163,9 @@ class GropPeekController(QObject):
         """Корректно снимает хоткеи, отменяет воркеры, чистит PNG и завершает приложение."""
         self._cancel_multi_shot_silent()
         self._cleanup_active_session(defer_if_busy=False)
+        if self._deferred_cleanup:
+            safe_delete_files(self._deferred_cleanup)
+            self._deferred_cleanup.clear()
         self._unregister_all_hotkeys()
         self._palette.hide()
         self._selector.hide()

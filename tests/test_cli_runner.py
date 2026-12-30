@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import subprocess
+import sys
+import threading
+import time
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -178,14 +181,17 @@ def test_run_provider_request_codex_stdin_and_raw_output(
     captured_cmd: list[str] = []
     written_stdin: list[str] = []
 
-    fake_stdin = MagicMock()
-    fake_stdin.write.side_effect = written_stdin.append
-
     fake_proc = MagicMock()
-    fake_proc.stdin = fake_stdin
+    fake_proc.stdin = None
     fake_proc.poll.return_value = 0
     fake_proc.returncode = 0
-    fake_proc.communicate.return_value = ("", "")
+
+    def fake_communicate(input: str | None = None, timeout: float | None = None) -> tuple[str, str]:
+        if input is not None:
+            written_stdin.append(input)
+        return ("", "")
+
+    fake_proc.communicate.side_effect = fake_communicate
 
     def fake_popen(cmd: list[str], **kwargs: object) -> MagicMock:
         captured_cmd.extend(cmd)
@@ -242,3 +248,60 @@ def test_run_provider_request_agy_text_only_and_detailed_output(
     assert "--add-dir" not in captured_cmd
     assert captured_cmd[-2] == "--print"
     assert "<input_data>" in captured_cmd[-1]
+
+
+def test_format_provider_output_strips_applied_skills_footer() -> None:
+    detailed = "Субагент\n## Разбор\nВсё работает.\n\nПрименённые скилы: modern-python, ponytail"
+    assert format_provider_output(detailed, "detailed") == "## Разбор\nВсё работает."
+
+    raw = (
+        "```python\n"
+        "def add(a: int, b: int) -> int:\n"
+        "    return a + b\n"
+        "```\n\n"
+        "Применённые скилы: не применялись\n"
+    )
+    assert format_provider_output(raw, "raw") == "def add(a: int, b: int) -> int:\n    return a + b"
+
+    mid_mention = "В тексте есть Применённые скилы: пример\nНо это не последняя строка."
+    assert format_provider_output(mid_mention, "detailed") == mid_mention
+
+
+def test_build_prompt_caps_text_input_only_for_agy_argv() -> None:
+    huge_text = "A" * 25_000
+    payload = RequestPayload(prompt="Разбери", output_format="short", text_input=huge_text)
+
+    agy_prompt = build_prompt(payload, include_image_paths=True)
+    assert "[...текст обрезан до 20000 символов...]" in agy_prompt
+    assert "A" * 20_000 in agy_prompt
+    assert "A" * 20_001 not in agy_prompt
+    assert len(agy_prompt) < 21_000
+
+    codex_prompt = build_prompt(payload, include_image_paths=False)
+    assert huge_text in codex_prompt
+    assert "обрезан" not in codex_prompt
+
+
+def test_wait_process_drains_large_output_without_deadlock() -> None:
+    proc = subprocess.Popen(
+        [sys.executable, "-c", "print('x' * 120000)"],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    started = time.monotonic()
+    stdout, stderr, error = cli_runner._wait_process(
+        proc,
+        timeout_seconds=5,
+        cancel_event=threading.Event(),
+    )
+    elapsed = time.monotonic() - started
+
+    assert error is None
+    assert stderr == ""
+    assert stdout.strip() == "x" * 120_000
+    assert elapsed < 4.0
+    assert proc.returncode == 0
