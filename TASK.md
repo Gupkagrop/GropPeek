@@ -4,44 +4,39 @@
 > **Назначение файла:** Живой журнал состояния проекта GropPeek для сквозной памяти между сессиями Antigravity и Codex.
 
 ## 1. Project Health & Stage
-- **Current Phase:** GropPeek v0.2 — Orchestration & Docs (`app-wire`)
-- **Status:** Wave 1 merged; Wave 2 (`app-wire` + `ui-upgrade`) in integration
-- **Last Updated:** 2026-12-30
-- **Active Branch:** `swarm-app-wire-0bf40684`
+- **Current Phase:** v0.2 Complete, Verified & Packaged
+- **Status:** Green (`ruff`, `mypy --strict`, `pytest` 55/55, live E2E `agy`+`codex`, `GropPeek.exe` 46.09 MB)
+- **Last Updated:** 2026-12-30 13:26
+- **Active Branch:** `main`
 
 ## 2. Completed Milestones
-- **v0.1 MVP:** Реализованы базовые модули ядра и UI, 23 теста, публикация в `Gupkagrop/GropPeek`.
-- **v0.2 Wave 1 (merged):**
-  - Расширены `config.py`, `history.py` (`history.json`, поиск, удаление, экспорт Markdown) и добавлен `consensus.py`.
-  - Расширены `capture.py` (активное окно, `save_image_bytes`), `hotkey.py` (конфликты, WDA-скрытие) и `cli_runner.py` (`RequestPayload`, `ConversationTurn`, форматы `short`/`detailed`/`raw`).
-  - Добавлены виджеты `clipboard_input.py`, `action_palette.py`, `multi_shot_bar.py`, `history_dialog.py`.
-  - Добавлен скрипт сборки `scripts/build_exe.py` и зависимость `pyinstaller` в группу `build`.
-- **v0.2 Wave 2 (`app-wire`):**
-  - Обновлён `src/grop_peek/app.py`: мульти-хоткеи, персистентная история, `_ActiveSession` с сохранением PNG до закрытия оверлея, режимы `parallel`/`race`/`fallback`/`agy_only`/`codex_only`, `auto_copy`, консенсус, судья, follow-up, серия снимков и `+ Скрин`, `ActionPalette`, буфер обмена, `HistoryDialog`, WDA-переключатель.
-  - Актуализированы `AGENTS.md` ($\le 80$ строк), `README.md` и `TASK.md`.
+- **v0.1:** MVP захвата экрана/области, параллельного запуска `agy` + `codex`, нормализации `Ответ: ...`, оверлея, трея, настроек, `GropPeek.bat`, харнесса и публикации `Gupkagrop/GropPeek`.
+- **Локальные скилы:** Установлены и зафиксированы в `.agents/skills/` проверенные `modern-python` (`trailofbits/skills@c8b88217`) и `python-pro` (`jeffallan/claude-skills@2a775921`).
+- **v0.2 (через `/swarm`):**
+  - `config.py`: форматы `short` / `detailed` / `raw`, режимы `parallel` / `race` / `fallback` / `agy_only` / `codex_only`, 6 пресетов (добавлены `Объясни подробно` и `OCR / Текст`), 4 глобальных хоткея + хоткеи пресетов, `exclude_from_capture`, `persist_history`, мягкая миграция `settings.json`.
+  - `history.py`: атомарный `%APPDATA%\GropPeek\history.json` (без SQLite, только текст, лимит 200), поиск, фильтр, удаление, экспорт в Markdown.
+  - `consensus.py`: локальная оценка согласия `match` / `mismatch` / `unknown` и промпт судье.
+  - `capture.py`: захват активного окна через Win32 DWM bounds (`DWMWA_EXTENDED_FRAME_BOUNDS`), байты из буфера обмена, очистка серий PNG.
+  - `hotkey.py`: нормализация, поиск конфликтов и `SetWindowDisplayAffinity` (`WDA_EXCLUDEFROMCAPTURE`).
+  - `cli_runner.py`: `RequestPayload` (0..5 изображений, `<input_data>` защита от prompt injection, follow-up история, `short`/`detailed`/`raw`), неблокирующая дренировка пайпов (`proc.communicate(input=..., timeout=0.1)`), очистка футера `Применённые скилы:`, лимит 20 000 символов для `agy` argv.
+  - `ui/`: новые `clipboard_input.py`, `action_palette.py`, `multi_shot_bar.py`, `history_dialog.py`; обновлённые `overlay.py` (Markdown, копирование кода, drag, Pin, follow-up, судья, `WDA_EXCLUDEFROMCAPTURE`), `settings_dialog.py` (4 вкладки), `tray.py`, `theme.py`.
+  - `app.py`: мульти-хоткеи, `race`/`fallback`/`parallel`/одиночный режимы, автокопирование, `_ActiveSession` с сохранением PNG до закрытия оверлея и безопасной отложенной очисткой (`_deferred_cleanup`), фолбэк провайдера-судьи, защита `history.add` от `OSError`.
+  - `scripts/build_exe.py`: сборка автономного `dist/GropPeek.exe` (PyInstaller `--noconsole --onefile`, 46.09 MB).
 
 ## 3. Active Task (Current Focus)
-- **Feature:** Интеграция Wave 2 (`ui-upgrade` + `app-wire`) и финальная проверка v0.2
-- **Target Files:**
-  - `src/grop_peek/app.py`
-  - `AGENTS.md`
-  - `README.md`
-  - `TASK.md`
-- **Expected Outcome:** Полная оркестрация GropPeek v0.2, готовая к слиянию с обновлёнными `overlay.py`, `settings_dialog.py` и `tray.py`.
-- **Last Actual Check:** `ruff check`, `ruff format --check`, `py_compile` на `src/grop_peek/app.py` и проверка длины `AGENTS.md`.
-- **Still to Verify:** Полные `uv run mypy src tests`, `uv run pytest -x`, `uv run grop-peek --smoke-test` и сборка `uv run python scripts/build_exe.py` после слияния `ui-upgrade` + `app-wire`.
-- **Verification Plan:** `uv run ruff check src tests; uv run ruff format --check src tests; uv run mypy src tests; uv run pytest -x; uv run grop-peek --smoke-test`
+- **Feature:** Релиз GropPeek v0.2 завершён и прошёл кросс-модельную верификацию (`Claude Sonnet 5.5 (High)`).
+- **Review Commit:** `88eb69e`
+- **Last Actual Check:** 2026-12-30 — `ruff check`, `ruff format --check` (27 files), `mypy --strict` (27 files), `pytest -x` (55 passed), `uv run grop-peek --smoke-test` (exit 0), живые E2E (`agy short`, `codex short`, `agy detailed`), `dist/GropPeek.exe` (46.09 MB, `--smoke-test` exit 0).
+- **Still to Verify:** Ручной интерактивный прогон хоткеев и UI на реальном рабочем столе (если понадобится пользователю).
 
 ## 4. Next Immediate Steps (Backlog)
-- [ ] Слить `ui-upgrade` и `app-wire` в общую ветку и прогнать полный прогон датчиков (`ruff`, `mypy`, `pytest`, `--smoke-test`).
-- [ ] Выполнить тестовую сборку `dist/GropPeek.exe` через `uv run python scripts/build_exe.py`.
+- [ ] Опционально: при включении `persist_history` в настройках аккуратно сливать in-memory историю с существующим `history.json` вместо перезаписи.
+- [ ] Опционально: добавить переключатель маскирования чувствительного буфера в `history.json`.
 
 ## 5. Architectural Decisions & Blockers
 - **Decisions Log:**
-  - `2026-12-30`: Выбран стек Python 3.14 + `uv` + PySide6 + `mss` + Win32 `RegisterHotKey`.
-  - `2026-12-30`: Модели по умолчанию: `agy` → `gemini-helium-medium` (`medium`), `codex` → `gpt-6.1-terra` (`medium`).
-  - `2026-12-30`: `codex exec` вызывается с `-` (промпт через `stdin`), `--ephemeral`, `-s read-only`, `-o <tmp>` — без искажения кириллицы и переносов строк в `cmd.exe`.
-  - `2026-12-30`: `agy` вызывается с `--print`, `--disable-slash-commands`, `--add-dir <temp_dir>`, `--output-format text`; постобработка удаляет префикс `"Субагент"`.
-  - `2026-12-30`: Временные PNG-файлы сессии хранятся на диске, пока открыт оверлей (для follow-up, судьи и `+ Скрин`), и удаляются через `safe_delete_files` при закрытии оверлея, новом захвате или `shutdown()`.
+  - `2026-12-30`: История хранится в атомарном `history.json` без SQLite (проще, переносимее, мгновенный поиск в памяти).
+  - `2026-12-30`: Устранён deadlock пайпов Windows (>4 КБ) в `cli_runner._wait_process` — зафиксировано в `AGENTS.md` и тестом на 120 КБ.
+  - `2026-12-30`: Сборка `.exe` вынесена в PEP 735 группу `build` (`pyinstaller>=6.22.3`).
 - **Known Blockers / Warnings:**
-  - Полная проверка `mypy` на `app.py` возможна после слияния с веткой `ui-upgrade` (контракты `AnswerOverlay`, `SettingsDialog`, `TrayController`).
+  - Нет.
