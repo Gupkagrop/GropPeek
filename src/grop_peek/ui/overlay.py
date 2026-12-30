@@ -2,20 +2,35 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QCursor, QGuiApplication, QKeyEvent, QPainter, QPen
+import re
+
+from PySide6.QtCore import QEvent, QObject, QPoint, Qt, QTimer, Signal
+from PySide6.QtGui import (
+    QColor,
+    QCursor,
+    QGuiApplication,
+    QKeyEvent,
+    QMouseEvent,
+    QPainter,
+    QPen,
+    QShowEvent,
+)
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QProgressBar,
     QPushButton,
+    QTextBrowser,
     QVBoxLayout,
     QWidget,
 )
 
-from grop_peek.config import OverlayPosition
+from grop_peek.config import OutputFormat, OverlayPosition
+from grop_peek.consensus import ConsensusReport
 from grop_peek.history import ProviderResult
+from grop_peek.hotkey import set_window_exclude_from_capture
 from grop_peek.ui.theme import (
     ACCENT,
     BG_CARD,
@@ -25,25 +40,111 @@ from grop_peek.ui.theme import (
     SUCCESS,
     TEXT_MUTED,
     TEXT_PRIMARY,
+    WARNING,
 )
+
+_CODE_BLOCK_RE = re.compile(r"```(?:[A-Za-z0-9_+.-]*[ \t]*\r?\n)?(.*?)```", re.DOTALL)
+
+_ACTION_BTN_QSS = f"""
+QPushButton {{
+    background-color: {BG_CARD_ALT};
+    color: {TEXT_PRIMARY};
+    border: 1px solid {BORDER_SUBTLE};
+    border-radius: 4px;
+    padding: 2px 8px;
+    font-size: 11px;
+}}
+QPushButton:hover {{ border-color: {ACCENT}; }}
+"""
+
+_HEADER_PILL_BTN_QSS = f"""
+QPushButton {{
+    background-color: rgba(33, 40, 56, 220);
+    color: {TEXT_PRIMARY};
+    border: 1px solid {BORDER_SUBTLE};
+    border-radius: 10px;
+    padding: 2px 8px;
+    font-size: 11px;
+    font-weight: 500;
+}}
+QPushButton:hover {{ border-color: {ACCENT}; }}
+"""
+
+_BROWSER_QSS = f"""
+QTextBrowser {{
+    background-color: transparent;
+    color: {TEXT_PRIMARY};
+    border: none;
+    padding: 0px;
+    font-size: 13px;
+    selection-background-color: {ACCENT};
+    selection-color: #0B1120;
+}}
+QScrollBar:vertical {{
+    background: transparent;
+    width: 6px;
+    margin: 2px 0;
+}}
+QScrollBar::handle:vertical {{
+    background: {BORDER_SUBTLE};
+    border-radius: 3px;
+    min-height: 20px;
+}}
+QScrollBar::handle:vertical:hover {{ background: {TEXT_MUTED}; }}
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical,
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{
+    background: none;
+    height: 0px;
+}}
+"""
+
+
+def _extract_fenced_code(text: str) -> str | None:
+    """Извлекает содержимое fenced-блоков кода без обрамления ```."""
+    blocks = [match.group(1).strip("\r\n") for match in _CODE_BLOCK_RE.finditer(text)]
+    non_empty = [block for block in blocks if block.strip()]
+    if not non_empty:
+        return None
+    return "\n\n".join(non_empty)
+
+
+def _copy_to_clipboard(text: str) -> None:
+    clipboard = QGuiApplication.clipboard()
+    if clipboard is not None:
+        clipboard.setText(text)
 
 
 class _ProviderCard(QFrame):
-    """Карточка ответа одного CLI-провайдера."""
+    """Карточка ответа одного CLI-провайдера или судьи."""
 
     copied = Signal(str)
 
-    def __init__(self, provider: str, model: str, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        provider: str,
+        model: str,
+        parent: QWidget | None = None,
+        *,
+        output_format: OutputFormat = "short",
+        content_width: int = 440,
+        max_browser_height: int = 240,
+        is_judge: bool = False,
+    ) -> None:
         super().__init__(parent)
         self.provider = provider
+        self._output_format: OutputFormat = output_format
+        self._content_width = max(240, content_width)
+        self._max_browser_height = max(80, max_browser_height)
         self._answer_text = ""
+        self._code_text: str | None = None
 
         self.setObjectName("providerCard")
+        border_color = ACCENT if is_judge else BORDER_SUBTLE
         self.setStyleSheet(
             f"""
             QFrame#providerCard {{
                 background-color: rgba(26, 31, 43, 235);
-                border: 1px solid {BORDER_SUBTLE};
+                border: 1px solid {border_color};
                 border-radius: 8px;
             }}
             """
@@ -56,7 +157,8 @@ class _ProviderCard(QFrame):
         top = QHBoxLayout()
         top.setSpacing(6)
 
-        self._title = QLabel(provider.upper())
+        title_text = "СУДЬЯ" if is_judge else provider.upper()
+        self._title = QLabel(title_text)
         self._title.setStyleSheet(f"color: {ACCENT}; font-weight: 700; font-size: 11px;")
         top.addWidget(self._title)
 
@@ -65,80 +167,138 @@ class _ProviderCard(QFrame):
         top.addWidget(self._model)
         top.addStretch(1)
 
-        self._status = QLabel("Ожидание…")
+        self._status = QLabel("Сверка ответов…" if is_judge else "Ожидание…")
         self._status.setStyleSheet(f"color: {TEXT_MUTED}; font-size: 11px;")
         top.addWidget(self._status)
+
+        self._copy_code_btn = QPushButton("Копировать код")
+        self._copy_code_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._copy_code_btn.setVisible(False)
+        self._copy_code_btn.setStyleSheet(_ACTION_BTN_QSS)
+        self._copy_code_btn.clicked.connect(self._on_copy_code)
+        top.addWidget(self._copy_code_btn)
 
         self._copy_btn = QPushButton("Копировать")
         self._copy_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._copy_btn.setVisible(False)
-        self._copy_btn.setStyleSheet(
-            f"""
-            QPushButton {{
-                background-color: {BG_CARD_ALT};
-                color: {TEXT_PRIMARY};
-                border: 1px solid {BORDER_SUBTLE};
-                border-radius: 4px;
-                padding: 2px 8px;
-                font-size: 11px;
-            }}
-            QPushButton:hover {{ border-color: {ACCENT}; }}
-            """
-        )
+        self._copy_btn.setStyleSheet(_ACTION_BTN_QSS)
         self._copy_btn.clicked.connect(self._on_copy)
         top.addWidget(self._copy_btn)
         layout.addLayout(top)
 
-        self._body = QLabel("Анализ скриншота…")
+        self._body = QLabel("Сверка ответов провайдеров…" if is_judge else "Анализ…")
         self._body.setWordWrap(True)
         self._body.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self._body.setStyleSheet(f"color: {TEXT_PRIMARY}; font-size: 13px;")
         layout.addWidget(self._body)
 
+        self._browser = QTextBrowser(self)
+        self._browser.setReadOnly(True)
+        self._browser.setOpenExternalLinks(True)
+        self._browser.setFrameShape(QFrame.Shape.NoFrame)
+        self._browser.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self._browser.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self._browser.setStyleSheet(_BROWSER_QSS)
+        self._browser.setVisible(False)
+        layout.addWidget(self._browser)
+
     def _on_copy(self) -> None:
         if not self._answer_text:
             return
-        clipboard = QGuiApplication.clipboard()
-        if clipboard is not None:
-            clipboard.setText(self._answer_text)
+        _copy_to_clipboard(self._answer_text)
         self._copy_btn.setText("Скопировано")
         self.copied.emit(self._answer_text)
+
+    def _on_copy_code(self) -> None:
+        if not self._code_text:
+            return
+        _copy_to_clipboard(self._code_text)
+        self._copy_code_btn.setText("Код скопирован")
+        self.copied.emit(self._code_text)
+
+    def set_max_browser_height(self, max_height: int) -> None:
+        """Обновляет предел высоты прокручиваемого блока для режима Markdown/raw."""
+        self._max_browser_height = max(80, max_height)
+        if self._browser.isVisible():
+            self._adjust_browser_height()
+
+    def _adjust_browser_height(self) -> None:
+        doc = self._browser.document()
+        doc.setTextWidth(self._content_width)
+        doc_height = int(doc.size().height()) + 12
+        clamped = max(44, min(self._max_browser_height, doc_height))
+        self._browser.setFixedHeight(clamped)
 
     def set_result(self, result: ProviderResult) -> None:
         """Обновляет карточку итоговым ответом или ошибкой."""
         sec = result.duration_ms / 1000.0
         if result.ok:
             self._answer_text = result.text
+            self._code_text = _extract_fenced_code(result.text)
             self._status.setText(f"{sec:.1f} с")
             self._status.setStyleSheet(f"color: {SUCCESS}; font-size: 11px; font-weight: 600;")
-            self._body.setText(result.text)
-            self._body.setStyleSheet(f"color: {TEXT_PRIMARY}; font-size: 13px;")
+
+            if self._output_format in ("detailed", "raw"):
+                self._body.setVisible(False)
+                if self._output_format == "detailed":
+                    self._browser.setMarkdown(result.text)
+                else:
+                    self._browser.setPlainText(result.text)
+                self._browser.setVisible(True)
+                self._adjust_browser_height()
+            else:
+                self._browser.setVisible(False)
+                self._body.setVisible(True)
+                self._body.setText(result.text)
+                self._body.setStyleSheet(f"color: {TEXT_PRIMARY}; font-size: 13px;")
+
             self._copy_btn.setText("Копировать")
             self._copy_btn.setVisible(True)
+            self._copy_code_btn.setText("Копировать код")
+            self._copy_code_btn.setVisible(self._code_text is not None)
             return
 
         self._answer_text = ""
+        self._code_text = None
+        self._browser.setVisible(False)
+        self._body.setVisible(True)
         self._status.setText(f"Ошибка · {sec:.1f} с")
         self._status.setStyleSheet(f"color: {ERROR}; font-size: 11px; font-weight: 600;")
         self._body.setText(result.error or "Не удалось получить ответ")
         self._body.setStyleSheet(f"color: {ERROR}; font-size: 12px;")
         self._copy_btn.setVisible(False)
+        self._copy_code_btn.setVisible(False)
 
 
 class AnswerOverlay(QWidget):
-    """Компактное окно-оверлей с прогрессом и ответами от agy и codex."""
+    """Компактное окно-оверлей с прогрессом, Markdown, судьёй и уточнением вопросов."""
 
     dismissed = Signal()
+    followup_requested = Signal(str)
+    judge_requested = Signal()
+    add_shot_requested = Signal()
 
     def __init__(self) -> None:
         super().__init__(None)
         self._cards: dict[str, _ProviderCard] = {}
+        self._judge_card: _ProviderCard | None = None
         self._auto_hide_seconds = 12
         self._opacity = 0.92
         self._position: OverlayPosition = "top_right"
+        self._output_format: OutputFormat = "short"
+        self._pinned = False
+        self._focusable = False
+        self._exclude_from_capture = False
+        self._custom_pos: QPoint | None = None
+        self._drag_offset: QPoint | None = None
+
         self._hide_timer = QTimer(self)
         self._hide_timer.setSingleShot(True)
         self._hide_timer.timeout.connect(self.dismiss)
+
+        self._copied_timer = QTimer(self)
+        self._copied_timer.setSingleShot(True)
+        self._copied_timer.timeout.connect(self._hide_copied_badge)
 
         self.setWindowFlags(
             Qt.WindowType.Tool
@@ -148,13 +308,18 @@ class AnswerOverlay(QWidget):
         )
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
-        self.setFixedWidth(430)
+        self.setFixedWidth(520)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(12, 10, 12, 10)
         root.setSpacing(8)
 
-        header = QHBoxLayout()
+        self._header_widget = QWidget(self)
+        self._header_widget.setCursor(Qt.CursorShape.OpenHandCursor)
+        header = QHBoxLayout(self._header_widget)
+        header.setContentsMargins(0, 0, 0, 0)
+        header.setSpacing(6)
+
         self._header_title = QLabel("GropPeek")
         self._header_title.setStyleSheet(
             f"color: {TEXT_PRIMARY}; font-weight: 700; font-size: 12px;"
@@ -163,8 +328,58 @@ class AnswerOverlay(QWidget):
 
         self._preset_badge = QLabel("")
         self._preset_badge.setStyleSheet(f"color: {TEXT_MUTED}; font-size: 11px;")
+        self._preset_badge.setMaximumWidth(140)
         header.addWidget(self._preset_badge)
+
+        self._source_badge = QLabel("")
+        self._source_badge.setVisible(False)
+        self._source_badge.setStyleSheet(
+            f"""
+            QLabel {{
+                background-color: {BG_CARD_ALT};
+                color: {TEXT_MUTED};
+                border: 1px solid {BORDER_SUBTLE};
+                border-radius: 9px;
+                padding: 1px 7px;
+                font-size: 10px;
+                font-weight: 600;
+            }}
+            """
+        )
+        header.addWidget(self._source_badge)
+
+        self._consensus_badge = QLabel("")
+        self._consensus_badge.setVisible(False)
+        header.addWidget(self._consensus_badge)
+
+        self._copied_badge = QLabel("Скопировано")
+        self._copied_badge.setVisible(False)
+        self._copied_badge.setStyleSheet(f"color: {SUCCESS}; font-size: 10px; font-weight: 600;")
+        header.addWidget(self._copied_badge)
+
         header.addStretch(1)
+
+        self._judge_btn = QPushButton("Рассудить")
+        self._judge_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._judge_btn.setVisible(False)
+        self._judge_btn.setStyleSheet(_HEADER_PILL_BTN_QSS)
+        self._judge_btn.clicked.connect(self.judge_requested.emit)
+        header.addWidget(self._judge_btn)
+
+        self._add_shot_btn = QPushButton("+ Скрин")
+        self._add_shot_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._add_shot_btn.setStyleSheet(_HEADER_PILL_BTN_QSS)
+        self._add_shot_btn.clicked.connect(self.add_shot_requested.emit)
+        header.addWidget(self._add_shot_btn)
+
+        self._pin_btn = QPushButton("📌")
+        self._pin_btn.setCheckable(True)
+        self._pin_btn.setFixedSize(24, 22)
+        self._pin_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._pin_btn.setToolTip("Закрепить оверлей (отключить автоскрытие)")
+        self._pin_btn.toggled.connect(self._on_pin_toggled)
+        self._update_pin_style()
+        header.addWidget(self._pin_btn)
 
         close_btn = QPushButton("×")
         close_btn.setFixedSize(22, 22)
@@ -183,7 +398,7 @@ class AnswerOverlay(QWidget):
         )
         close_btn.clicked.connect(self.dismiss)
         header.addWidget(close_btn)
-        root.addLayout(header)
+        root.addWidget(self._header_widget)
 
         self._progress = QProgressBar()
         self._progress.setFixedHeight(3)
@@ -207,6 +422,179 @@ class AnswerOverlay(QWidget):
         self._cards_layout = QVBoxLayout()
         self._cards_layout.setSpacing(6)
         root.addLayout(self._cards_layout)
+
+        self._judge_layout = QVBoxLayout()
+        self._judge_layout.setSpacing(6)
+        root.addLayout(self._judge_layout)
+
+        self._followup_bar = QWidget(self)
+        followup_layout = QHBoxLayout(self._followup_bar)
+        followup_layout.setContentsMargins(0, 2, 0, 0)
+        followup_layout.setSpacing(6)
+
+        self._followup_input = QLineEdit(self._followup_bar)
+        self._followup_input.setPlaceholderText("Уточнить вопрос… (Enter)")
+        self._followup_input.setStyleSheet(
+            f"""
+            QLineEdit {{
+                background-color: {BG_CARD_ALT};
+                color: {TEXT_PRIMARY};
+                border: 1px solid {BORDER_SUBTLE};
+                border-radius: 6px;
+                padding: 4px 8px;
+                font-size: 12px;
+            }}
+            QLineEdit:focus {{ border-color: {ACCENT}; }}
+            """
+        )
+        self._followup_input.installEventFilter(self)
+        self._followup_input.returnPressed.connect(self._submit_followup)
+        followup_layout.addWidget(self._followup_input, 1)
+
+        self._followup_send_btn = QPushButton("→", self._followup_bar)
+        self._followup_send_btn.setFixedSize(30, 26)
+        self._followup_send_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._followup_send_btn.setStyleSheet(
+            f"""
+            QPushButton {{
+                background-color: {ACCENT};
+                color: #0B1120;
+                border: none;
+                border-radius: 6px;
+                font-weight: 700;
+                font-size: 13px;
+            }}
+            QPushButton:hover {{ background-color: #7DD3FC; }}
+            """
+        )
+        self._followup_send_btn.clicked.connect(self._submit_followup)
+        followup_layout.addWidget(self._followup_send_btn)
+        root.addWidget(self._followup_bar)
+
+    def _update_pin_style(self) -> None:
+        if self._pinned:
+            self._pin_btn.setStyleSheet(
+                f"""
+                QPushButton {{
+                    background-color: rgba(56, 189, 248, 45);
+                    color: {ACCENT};
+                    border: 1px solid {ACCENT};
+                    border-radius: 6px;
+                    font-size: 12px;
+                }}
+                """
+            )
+        else:
+            self._pin_btn.setStyleSheet(
+                f"""
+                QPushButton {{
+                    background: transparent;
+                    color: {TEXT_MUTED};
+                    border: 1px solid transparent;
+                    border-radius: 6px;
+                    font-size: 12px;
+                }}
+                QPushButton:hover {{ color: {TEXT_PRIMARY}; border-color: {BORDER_SUBTLE}; }}
+                """
+            )
+
+    def _set_pinned(self, pinned: bool) -> None:
+        self._pin_btn.blockSignals(True)
+        self._pin_btn.setChecked(pinned)
+        self._pin_btn.blockSignals(False)
+        self._pinned = pinned
+        self._update_pin_style()
+        if pinned:
+            self._hide_timer.stop()
+
+    def _on_pin_toggled(self, checked: bool) -> None:
+        self._pinned = checked
+        self._update_pin_style()
+        if checked:
+            self._hide_timer.stop()
+        elif not self._progress.isVisible() and self._auto_hide_seconds > 0:
+            self._hide_timer.start(self._auto_hide_seconds * 1000)
+
+    def _set_focusable(self, focusable: bool) -> None:
+        if self._focusable == focusable:
+            return
+        self._focusable = focusable
+        was_visible = self.isVisible()
+        flags = (
+            Qt.WindowType.Tool
+            | Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.WindowStaysOnTopHint
+        )
+        if not focusable:
+            flags |= Qt.WindowType.WindowDoesNotAcceptFocus
+        self.setWindowFlags(flags)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, not focusable)
+        if was_visible:
+            self.show()
+            self.raise_()
+            self._apply_exclude_from_capture()
+
+    def _activate_followup_input(self) -> None:
+        self._set_pinned(True)
+        self._set_focusable(True)
+        self.show()
+        self.raise_()
+        self.activateWindow()
+        self._followup_input.setFocus(Qt.FocusReason.MouseFocusReason)
+
+    def _submit_followup(self) -> None:
+        text = self._followup_input.text().strip()
+        if not text:
+            return
+        self._followup_input.clear()
+        self._set_pinned(True)
+        self._set_focusable(False)
+        self.followup_requested.emit(text)
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        if watched is self._followup_input and event.type() == QEvent.Type.MouseButtonPress:
+            self._activate_followup_input()
+        return super().eventFilter(watched, event)
+
+    def set_exclude_from_capture(self, enabled: bool) -> None:
+        """Включает или выключает защиту оверлея от попадания на скриншот."""
+        self._exclude_from_capture = enabled
+        self._apply_exclude_from_capture()
+
+    def _apply_exclude_from_capture(self) -> None:
+        set_window_exclude_from_capture(int(self.winId()), self._exclude_from_capture)
+
+    def showEvent(self, event: QShowEvent) -> None:
+        super().showEvent(event)
+        self._apply_exclude_from_capture()
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        if (
+            event.button() == Qt.MouseButton.LeftButton
+            and event.position().toPoint().y() <= self._header_widget.geometry().bottom() + 6
+        ):
+            self._drag_offset = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
+            self._header_widget.setCursor(Qt.CursorShape.ClosedHandCursor)
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:
+        if self._drag_offset is not None and (event.buttons() & Qt.MouseButton.LeftButton):
+            target = event.globalPosition().toPoint() - self._drag_offset
+            self._custom_pos = target
+            self.move(target)
+            event.accept()
+            return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
+        if event.button() == Qt.MouseButton.LeftButton and self._drag_offset is not None:
+            self._drag_offset = None
+            self._header_widget.setCursor(Qt.CursorShape.OpenHandCursor)
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
 
     def paintEvent(self, event: object) -> None:
         del event
@@ -235,19 +623,55 @@ class AnswerOverlay(QWidget):
             if widget is not None:
                 widget.deleteLater()
 
+    def _clear_judge_card(self) -> None:
+        self._judge_card = None
+        while self._judge_layout.count():
+            item = self._judge_layout.takeAt(0)
+            if item is None:
+                break
+            widget = item.widget()
+            if widget is not None:
+                widget.deleteLater()
+
+    def _hide_copied_badge(self) -> None:
+        self._copied_badge.setVisible(False)
+
     def _reposition(self) -> None:
+        cursor = QCursor.pos()
+        screen = QGuiApplication.screenAt(cursor) or QGuiApplication.primaryScreen()
+        if screen is not None:
+            avail = screen.availableGeometry()
+            card_count = max(1, len(self._cards) + (1 if self._judge_card is not None else 0))
+            per_card_cap = max(120, min(320, int(avail.height() * 0.65 / card_count)))
+            for card in self._cards.values():
+                card.set_max_browser_height(per_card_cap)
+            if self._judge_card is not None:
+                self._judge_card.set_max_browser_height(per_card_cap)
+
         self._cards_layout.activate()
+        self._judge_layout.activate()
         root_layout = self.layout()
         if root_layout is not None:
             root_layout.activate()
         self.adjustSize()
-        cursor = QCursor.pos()
-        screen = QGuiApplication.screenAt(cursor) or QGuiApplication.primaryScreen()
+
         if screen is None:
             return
         avail = screen.availableGeometry()
         margin = 16
         w, h = self.width(), self.height()
+
+        if self._custom_pos is not None:
+            x = min(
+                max(self._custom_pos.x(), avail.left() + 8),
+                max(avail.left() + 8, avail.right() - w - 8),
+            )
+            y = min(
+                max(self._custom_pos.y(), avail.top() + 8),
+                max(avail.top() + 8, avail.bottom() - h - 8),
+            )
+            self.move(x, y)
+            return
 
         if self._position == "top_left":
             x, y = avail.left() + margin, avail.top() + margin
@@ -261,6 +685,8 @@ class AnswerOverlay(QWidget):
         else:
             x, y = avail.right() - w - margin, avail.top() + margin
 
+        x = max(avail.left() + 8, min(x, avail.right() - w - 8))
+        y = max(avail.top() + 8, min(y, avail.bottom() - h - 8))
         self.move(x, y)
 
     def show_loading(
@@ -270,19 +696,50 @@ class AnswerOverlay(QWidget):
         position: OverlayPosition,
         opacity: float,
         auto_hide_seconds: int,
+        *,
+        output_format: OutputFormat = "short",
+        source_label: str = "",
+        show_followup: bool = True,
+        clear_position: bool = False,
     ) -> None:
         """Открывает оверлей в режиме ожидания ответов."""
         self._hide_timer.stop()
+        self._copied_timer.stop()
+        self._copied_badge.setVisible(False)
+        if clear_position:
+            self._custom_pos = None
+            self._set_pinned(False)
+
+        self._output_format = output_format
         self._position = position
         self._opacity = max(0.4, min(1.0, opacity))
         self._auto_hide_seconds = max(0, auto_hide_seconds)
+
+        target_width = 580 if output_format in ("detailed", "raw") else 520
+        self.setFixedWidth(target_width)
+        content_width = target_width - 48
+
         self._preset_badge.setText(f"· {preset_name}")
+        clean_source = source_label.strip()
+        self._source_badge.setText(clean_source)
+        self._source_badge.setVisible(bool(clean_source))
+
+        self._consensus_badge.setVisible(False)
+        self._judge_btn.setVisible(False)
+        self._followup_bar.setVisible(show_followup)
         self._progress.setRange(0, 0)
         self._progress.setVisible(True)
         self._clear_cards()
+        self._clear_judge_card()
 
         for provider, model in providers:
-            card = _ProviderCard(provider, model, self)
+            card = _ProviderCard(
+                provider,
+                model,
+                self,
+                output_format=output_format,
+                content_width=content_width,
+            )
             card.copied.connect(self._on_copied)
             self._cards[provider] = card
             self._cards_layout.addWidget(card)
@@ -290,6 +747,7 @@ class AnswerOverlay(QWidget):
         self._reposition()
         self.show()
         self.raise_()
+        self._apply_exclude_from_capture()
         self.update()
 
     def show_results(
@@ -299,10 +757,22 @@ class AnswerOverlay(QWidget):
         position: OverlayPosition,
         opacity: float,
         auto_hide_seconds: int,
+        *,
+        output_format: OutputFormat = "short",
+        source_label: str = "",
     ) -> None:
         """Отображает готовую запись (например, из истории трея)."""
         providers = [(r.provider, r.model) for r in results]
-        self.show_loading(preset_name, providers, position, opacity, auto_hide_seconds)
+        self.show_loading(
+            preset_name,
+            providers,
+            position,
+            opacity,
+            auto_hide_seconds,
+            output_format=output_format,
+            source_label=source_label,
+            clear_position=True,
+        )
         for result in results:
             self.update_result(result)
         self.mark_finished()
@@ -314,20 +784,111 @@ class AnswerOverlay(QWidget):
             card.set_result(result)
             self._reposition()
 
-    def mark_finished(self) -> None:
-        """Останавливает индикатор загрузки и запускает таймер автозакрытия."""
+    def set_consensus(self, report: ConsensusReport, can_judge: bool) -> None:
+        """Обновляет бейдж консенсуса и видимость кнопки судьи."""
+        if report.kind == "match":
+            self._consensus_badge.setText(report.label)
+            self._consensus_badge.setToolTip(report.detail)
+            self._consensus_badge.setStyleSheet(
+                f"""
+                QLabel {{
+                    background-color: rgba(52, 211, 153, 35);
+                    color: {SUCCESS};
+                    border: 1px solid rgba(52, 211, 153, 120);
+                    border-radius: 9px;
+                    padding: 1px 7px;
+                    font-size: 10px;
+                    font-weight: 600;
+                }}
+                """
+            )
+            self._consensus_badge.setVisible(True)
+        elif report.kind == "mismatch":
+            self._consensus_badge.setText(report.label)
+            self._consensus_badge.setToolTip(report.detail)
+            self._consensus_badge.setStyleSheet(
+                f"""
+                QLabel {{
+                    background-color: rgba(251, 191, 36, 35);
+                    color: {WARNING};
+                    border: 1px solid rgba(251, 191, 36, 130);
+                    border-radius: 9px;
+                    padding: 1px 7px;
+                    font-size: 10px;
+                    font-weight: 600;
+                }}
+                """
+            )
+            self._consensus_badge.setVisible(True)
+        else:
+            self._consensus_badge.setVisible(False)
+
+        self._judge_btn.setVisible(can_judge)
+        self._reposition()
+
+    def show_judge_loading(self, model: str) -> None:
+        """Показывает карточку ожидания вердикта судьи под ответами провайдеров."""
+        self._hide_timer.stop()
+        self._clear_judge_card()
+        content_width = self.width() - 48
+        self._judge_card = _ProviderCard(
+            "judge",
+            model,
+            self,
+            output_format=self._output_format,
+            content_width=content_width,
+            is_judge=True,
+        )
+        self._judge_card.copied.connect(self._on_copied)
+        self._judge_layout.addWidget(self._judge_card)
+        self._judge_btn.setEnabled(False)
+        self._progress.setRange(0, 0)
+        self._progress.setVisible(True)
+        self._reposition()
+
+    def update_judge_result(self, result: ProviderResult) -> None:
+        """Подставляет итог проверки судьи и перезапускает автоскрытие при необходимости."""
+        if self._judge_card is None:
+            content_width = self.width() - 48
+            self._judge_card = _ProviderCard(
+                "judge",
+                result.model,
+                self,
+                output_format=self._output_format,
+                content_width=content_width,
+                is_judge=True,
+            )
+            self._judge_card.copied.connect(self._on_copied)
+            self._judge_layout.addWidget(self._judge_card)
+        self._judge_card.set_result(result)
+        self._judge_btn.setEnabled(True)
         self._progress.setVisible(False)
         self._reposition()
-        if self._auto_hide_seconds > 0:
+        if not self._pinned and self._auto_hide_seconds > 0:
+            self._hide_timer.start(self._auto_hide_seconds * 1000)
+
+    def mark_finished(self, auto_copied: bool = False) -> None:
+        """Останавливает индикатор загрузки и запускает таймер автозакрытия."""
+        self._progress.setVisible(False)
+        if auto_copied:
+            self._copied_badge.setVisible(True)
+            self._copied_timer.start(2500)
+        self._reposition()
+        if not self._pinned and self._auto_hide_seconds > 0:
             self._hide_timer.start(self._auto_hide_seconds * 1000)
 
     def _on_copied(self, text: str) -> None:
         del text
-        if self._auto_hide_seconds > 0 and self._hide_timer.isActive():
+        if not self._pinned and self._auto_hide_seconds > 0 and self._hide_timer.isActive():
             self._hide_timer.start(self._auto_hide_seconds * 1000)
 
     def dismiss(self) -> None:
-        """Скрывает оверлей и уведомляет контроллер."""
+        """Скрывает оверлей, сбрасывает фокус/закрепление и уведомляет контроллер."""
         self._hide_timer.stop()
+        self._copied_timer.stop()
+        self._copied_badge.setVisible(False)
+        self._followup_input.clear()
+        self._set_focusable(False)
+        self._set_pinned(False)
         self.hide()
         self.dismissed.emit()

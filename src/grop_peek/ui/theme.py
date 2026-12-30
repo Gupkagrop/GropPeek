@@ -14,6 +14,7 @@ TEXT_MUTED = "#94A3B8"
 ACCENT = "#38BDF8"
 ACCENT_ALT = "#818CF8"
 SUCCESS = "#34D399"
+WARNING = "#FBBF24"
 ERROR = "#F87171"
 
 DIALOG_QSS = f"""
@@ -57,7 +58,7 @@ QGroupBox::title {{
     padding: 0 4px;
     color: {ACCENT};
 }}
-QLineEdit, QPlainTextEdit, QComboBox, QSpinBox, QListWidget {{
+QLineEdit, QPlainTextEdit, QTextBrowser, QComboBox, QSpinBox, QListWidget {{
     background-color: {BG_CARD_ALT};
     color: {TEXT_PRIMARY};
     border: 1px solid {BORDER_SUBTLE};
@@ -66,8 +67,32 @@ QLineEdit, QPlainTextEdit, QComboBox, QSpinBox, QListWidget {{
     selection-background-color: {ACCENT};
     selection-color: #0B1120;
 }}
-QLineEdit:focus, QPlainTextEdit:focus, QComboBox:focus, QSpinBox:focus {{
+QLineEdit:focus, QPlainTextEdit:focus, QTextBrowser:focus, QComboBox:focus, QSpinBox:focus {{
     border-color: {ACCENT};
+}}
+QTextBrowser#markdownCardBody {{
+    background-color: transparent;
+    border: none;
+    padding: 0px;
+    color: {TEXT_PRIMARY};
+}}
+QScrollBar:vertical {{
+    background: transparent;
+    width: 6px;
+    margin: 2px 0;
+}}
+QScrollBar::handle:vertical {{
+    background: {BORDER_SUBTLE};
+    border-radius: 3px;
+    min-height: 20px;
+}}
+QScrollBar::handle:vertical:hover {{
+    background: {TEXT_MUTED};
+}}
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical,
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{
+    background: none;
+    height: 0px;
 }}
 QPushButton {{
     background-color: {BG_CARD_ALT};
@@ -89,6 +114,25 @@ QPushButton#primaryButton {{
 }}
 QPushButton#primaryButton:hover {{
     background-color: #7DD3FC;
+}}
+QPushButton#pillButton {{
+    background-color: {BG_CARD_ALT};
+    color: {TEXT_MUTED};
+    border: 1px solid {BORDER_SUBTLE};
+    border-radius: 12px;
+    padding: 3px 10px;
+    font-size: 11px;
+    font-weight: 500;
+}}
+QPushButton#pillButton:hover {{
+    color: {TEXT_PRIMARY};
+    border-color: {ACCENT};
+}}
+QPushButton#pillButton:checked {{
+    background-color: rgba(56, 189, 248, 40);
+    color: {ACCENT};
+    border-color: {ACCENT};
+    font-weight: 600;
 }}
 QCheckBox {{
     spacing: 8px;
