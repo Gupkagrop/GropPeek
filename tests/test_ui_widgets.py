@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-from typing import cast
 from unittest.mock import MagicMock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -17,15 +16,6 @@ from grop_peek.history import ProviderResult
 from grop_peek.ui.clipboard_input import _restore_clipboard, _snapshot_clipboard
 from grop_peek.ui.overlay import AnswerOverlay, is_safe_external_url
 from grop_peek.ui.region_selector import logical_rect_to_physical
-
-
-@pytest.fixture(scope="module")
-def qapp() -> QApplication:
-    """Возвращает общий offscreen-экземпляр QApplication."""
-    app = QApplication.instance()
-    if app is None:
-        return QApplication([])
-    return cast(QApplication, app)
 
 
 def test_logical_rect_to_physical_scales_and_offsets() -> None:

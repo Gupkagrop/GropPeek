@@ -34,6 +34,7 @@
   - `ui/overlay.py`: 2-строчная шапка (нулевое обрезание русских бейджей), `widget.hide()` + `setParent(None)` в `_clear_cards`/`_clear_judge_card` (устранено фантомное наложение), `StatusJewel`, световой свайп прибытия ответа, `GlassShimmerBar`, ручка перетаскивания, векторные иконки.
   - `ui/action_palette.py`, `ui/multi_shot_bar.py`, `ui/region_selector.py`, `ui/settings_dialog.py`, `ui/history_dialog.py`, `ui/tray.py`: единый полупрозрачный тактильный стиль, плавные появления, пульсация счётчика серии, угловые L-скобы и стеклянная пилюля размеров в селекторе, Win11 DWM chrome для диалогов и дымчатое меню трея.
   - Тесты (`tests/test_ui_widgets.py`): проверки аниматоров, остановки циклов, DWM-гардов, векторных иконок и offscreen `grab()`-рендера всех окон.
+  - Hardening (`tests/conftest.py`, `ui/effects.py`, `app.py`): единая session-фикстура `qapp` с очисткой top-level виджетов и `DeferredDelete` (устранено падение PySide6/shiboken6 при выходе из pytest), `ctypes.wintypes.HWND` + пропуск `offscreen` в `apply_win11_dark_titlebar()` и `removeNativeEventFilter()` в `shutdown()`.
 
 ## 3. Active Task (Current Focus)
 - **Feature:** Релиз GropPeek v0.4.0 завершён, проверен тестами, визуальным рендером и пересборкой `.exe`.

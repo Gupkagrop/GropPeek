@@ -1188,6 +1188,7 @@ class GropPeekController(QObject):
             safe_delete_files(self._deferred_cleanup)
             self._deferred_cleanup.clear()
         self._unregister_all_hotkeys()
+        self._app.removeNativeEventFilter(self._hotkey_filter)
         self._palette.hide()
         self._selector.hide()
         self._overlay.hide()

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ctypes
+import ctypes.wintypes
 import math
 import sys
 from typing import Literal
@@ -10,6 +11,7 @@ from typing import Literal
 from PySide6.QtCore import QEasingCurve, QObject, QPointF, QRect, QRectF, Qt, QVariantAnimation
 from PySide6.QtGui import (
     QColor,
+    QGuiApplication,
     QHideEvent,
     QLinearGradient,
     QPainter,
@@ -35,6 +37,8 @@ def apply_win11_dark_titlebar(hwnd: int) -> bool:
     """Включает тёмную рамку, скругление и сланцевую границу окна через Win11 DWM."""
     if sys.platform != "win32" or hwnd <= 0:
         return False
+    if QGuiApplication.platformName() == "offscreen":
+        return False
     windll = getattr(ctypes, "windll", None)
     if windll is None:
         return False
@@ -42,25 +46,26 @@ def apply_win11_dark_titlebar(hwnd: int) -> bool:
     if dwmapi is None:
         return False
     try:
+        win_handle = ctypes.wintypes.HWND(hwnd)
         dark_mode = ctypes.c_int(1)
         corner_pref = ctypes.c_int(_DWMWCP_ROUND)
         border_color = ctypes.c_uint32(_SLATE_BORDER_COLORREF)
         r1 = int(
             dwmapi.DwmSetWindowAttribute(
-                hwnd,
+                win_handle,
                 _DWMWA_USE_IMMERSIVE_DARK_MODE,
                 ctypes.byref(dark_mode),
                 ctypes.sizeof(dark_mode),
             )
         )
         dwmapi.DwmSetWindowAttribute(
-            hwnd,
+            win_handle,
             _DWMWA_WINDOW_CORNER_PREFERENCE,
             ctypes.byref(corner_pref),
             ctypes.sizeof(corner_pref),
         )
         dwmapi.DwmSetWindowAttribute(
-            hwnd,
+            win_handle,
             _DWMWA_BORDER_COLOR,
             ctypes.byref(border_color),
             ctypes.sizeof(border_color),

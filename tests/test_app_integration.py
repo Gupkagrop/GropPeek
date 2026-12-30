@@ -31,15 +31,6 @@ from grop_peek.ui.settings_dialog import SettingsDialog
 from grop_peek.ui.tray import TrayController
 
 
-@pytest.fixture(scope="module")
-def qapp() -> QApplication:
-    """Возвращает общий offscreen-экземпляр QApplication."""
-    app = QApplication.instance()
-    if app is None:
-        return QApplication([])
-    return cast(QApplication, app)
-
-
 def _make_controller(
     qapp: QApplication,
     tmp_path: Path,
