@@ -1,10 +1,10 @@
-
-> [!NOTE]
-> **Назначение файла:** Локальный скил анализа покрытия pytest (источник: `github/awesome-copilot@ea868734`, MIT) для поиска непокрытых строк и усиления тестов.
 ---
 name: pytest-coverage
 description: 'Run pytest tests with coverage, discover lines missing coverage, and increase coverage to 100%.'
 ---
+
+> [!NOTE]
+> **Назначение файла:** Локальный скил анализа покрытия pytest (источник: `github/awesome-copilot@ea868734`, MIT) для поиска непокрытых строк и усиления тестов.
 
 The goal is for the tests to cover all lines of code.
 

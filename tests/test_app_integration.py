@@ -16,7 +16,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 from PySide6.QtCore import QEventLoop, QTimer
-from PySide6.QtNetwork import QLocalServer
+from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon
 
 from grop_peek import app as app_mod
@@ -343,6 +343,47 @@ def test_bind_instance_server_wakes_palette_via_ipc(
         assert proc.returncode == 0
         assert woke == [True]
     finally:
+        server.close()
+        QLocalServer.removeServer(socket_name)
+
+
+def test_bind_instance_server_handles_simultaneous_clients(
+    qapp: QApplication,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Два одновременных IPC-клиента получают независимое состояние и будят коллбэк дважды."""
+    socket_name = f"grop_peek_test_{uuid.uuid4().hex}"
+    monkeypatch.setattr(app_mod, "_INSTANCE_SOCKET", socket_name)
+    QLocalServer.removeServer(socket_name)
+
+    server = QLocalServer()
+    assert server.listen(socket_name)
+    woke: list[bool] = []
+    loop = QEventLoop()
+
+    def on_wake() -> None:
+        woke.append(True)
+        if len(woke) >= 2:
+            loop.quit()
+
+    clients: list[QLocalSocket] = []
+    try:
+        app_mod._bind_instance_server(server, on_wake)
+        for _ in range(2):
+            client = QLocalSocket()
+            client.connectToServer(socket_name)
+            assert client.waitForConnected(1000)
+            client.write(app_mod._WAKE_OPEN_PALETTE)
+            client.flush()
+            clients.append(client)
+
+        QTimer.singleShot(2000, loop.quit)
+        loop.exec()
+        qapp.processEvents()
+        assert woke == [True, True]
+    finally:
+        for client in clients:
+            client.disconnectFromServer()
         server.close()
         QLocalServer.removeServer(socket_name)
 

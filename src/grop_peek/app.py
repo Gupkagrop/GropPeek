@@ -1216,27 +1216,31 @@ def _bind_instance_server(
 ) -> None:
     """Подписывает QLocalServer на команду OPEN_PALETTE от повторного запуска."""
 
+    def _attach_socket(socket: QLocalSocket) -> None:
+        buffer = bytearray()
+        triggered = False
+
+        def _consume() -> None:
+            nonlocal triggered
+            available = socket.readAll().data()
+            if available and len(buffer) <= 256:
+                remaining = 256 - len(buffer)
+                if remaining > 0:
+                    buffer.extend(available[:remaining])
+            if not triggered and b"OPEN_PALETTE" in buffer:
+                triggered = True
+                on_open_palette()
+
+        socket.readyRead.connect(_consume)
+        socket.disconnected.connect(socket.deleteLater)
+        if socket.bytesAvailable() > 0:
+            _consume()
+
     def _on_new_connection() -> None:
         while server.hasPendingConnections():
             socket = server.nextPendingConnection()
-            if socket is None:
-                continue
-            buffer = bytearray()
-            triggered = False
-
-            def _consume(sock: QLocalSocket = socket, buf: bytearray = buffer) -> None:
-                nonlocal triggered
-                available = sock.readAll().data()
-                if available:
-                    buf.extend(available)
-                if not triggered and b"OPEN_PALETTE" in buf:
-                    triggered = True
-                    on_open_palette()
-
-            socket.readyRead.connect(_consume)
-            socket.disconnected.connect(socket.deleteLater)
-            if socket.bytesAvailable() > 0:
-                _consume()
+            if socket is not None:
+                _attach_socket(socket)
 
     server.newConnection.connect(_on_new_connection)
 

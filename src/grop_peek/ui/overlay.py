@@ -11,6 +11,7 @@ from PySide6.QtGui import (
     QDesktopServices,
     QEnterEvent,
     QGuiApplication,
+    QHideEvent,
     QKeyEvent,
     QMouseEvent,
     QPainter,
@@ -120,7 +121,7 @@ def _copy_to_clipboard(text: str) -> None:
 
 def is_safe_external_url(url: QUrl) -> bool:
     """Разрешает открытие только безопасных веб-ссылок http/https."""
-    return url.scheme().lower() in ("http", "https")
+    return url.isValid() and url.scheme().lower() in ("http", "https") and bool(url.host())
 
 
 class _ProviderCard(QFrame):
@@ -597,6 +598,10 @@ class AnswerOverlay(QWidget):
         super().showEvent(event)
         self._apply_exclude_from_capture()
 
+    def hideEvent(self, event: QHideEvent) -> None:
+        self._hovered = False
+        super().hideEvent(event)
+
     def enterEvent(self, event: QEnterEvent) -> None:
         self._hovered = True
         self._hide_timer.stop()
@@ -751,6 +756,7 @@ class AnswerOverlay(QWidget):
         """Открывает оверлей в режиме ожидания ответов."""
         self._hide_timer.stop()
         self._copied_timer.stop()
+        self._hovered = False
         self._copied_badge.setVisible(False)
         if clear_position:
             self._custom_pos = None
@@ -971,6 +977,7 @@ class AnswerOverlay(QWidget):
         """Скрывает оверлей, сбрасывает фокус/закрепление и уведомляет контроллер."""
         self._hide_timer.stop()
         self._copied_timer.stop()
+        self._hovered = False
         self._copied_badge.setVisible(False)
         self._followup_input.clear()
         self._followup_input.setPlaceholderText(_FOLLOWUP_PLACEHOLDER_DEFAULT)

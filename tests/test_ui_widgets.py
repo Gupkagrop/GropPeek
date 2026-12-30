@@ -52,6 +52,8 @@ def test_is_safe_external_url() -> None:
     assert is_safe_external_url(QUrl("file:///C:/Windows/System32/cmd.exe")) is False
     assert is_safe_external_url(QUrl("javascript:alert(1)")) is False
     assert is_safe_external_url(QUrl("cmd:calc")) is False
+    assert is_safe_external_url(QUrl("http:")) is False
+    assert is_safe_external_url(QUrl("https://")) is False
     assert is_safe_external_url(QUrl("")) is False
 
 
@@ -100,6 +102,29 @@ def test_overlay_hover_pauses_and_resumes_hide_timer(qapp: QApplication) -> None
 
         overlay.leaveEvent(QEvent(QEvent.Type.Leave))
         assert overlay._hide_timer.isActive()
+    finally:
+        overlay.dismiss()
+
+
+def test_overlay_resets_hovered_on_dismiss_and_hide(qapp: QApplication) -> None:
+    """Флаг наведения сбрасывается при dismiss()/hide(), не ломая автоскрытие."""
+    del qapp
+    overlay = AnswerOverlay()
+    try:
+        enter = QEnterEvent(QPointF(10, 10), QPointF(10, 10), QPointF(10, 10))
+
+        overlay.show_loading("Тест", [("agy", "m1")], "top_right", 0.9, 5, clear_position=True)
+        overlay.enterEvent(enter)
+        overlay.dismiss()
+        overlay.show_loading("Тест 2", [("agy", "m1")], "top_right", 0.9, 5, clear_position=True)
+        overlay.mark_finished()
+        assert overlay._hide_timer.isActive() is True
+
+        overlay.enterEvent(enter)
+        overlay.hide()
+        overlay.show_loading("Тест 3", [("agy", "m1")], "top_right", 0.9, 5, clear_position=True)
+        overlay.mark_finished()
+        assert overlay._hide_timer.isActive() is True
     finally:
         overlay.dismiss()
 
