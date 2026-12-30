@@ -68,11 +68,10 @@ def build_agy_command(
     prompt: str,
     config: CliProviderConfig,
 ) -> list[str]:
-    """Формирует аргументы запуска `agy` в неинтерактивном print-режиме."""
+    """Формирует аргументы запуска `agy` (`--print` должен идти строго перед промптом)."""
     full_prompt = build_image_prompt(prompt, image_path, include_path=True)
     return [
         binary,
-        "--print",
         "--model",
         config.model,
         "--effort",
@@ -84,6 +83,7 @@ def build_agy_command(
         f"{config.timeout_seconds}s",
         "--output-format",
         "text",
+        "--print",
         full_prompt,
     ]
 

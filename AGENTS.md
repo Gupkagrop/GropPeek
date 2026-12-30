@@ -28,7 +28,7 @@
 
 ## 5. Gotchas, Ratchet & Do-Not-Touch
 - **Windows CLI resolution:** `codex` resolves to `.ps1`/`.cmd` in npm global dir; prefer `codex.cmd` or `shutil.which` with `CREATE_NO_WINDOW`.
-- **`agy` CLI prefix:** `agy` CLI may prepend `"Субагент"` per global rule; always normalize responses to extract `Ответ: ...`.
+- **`agy` CLI prefix & `--print`:** `agy --print` consumes the immediately following argument as its prompt — always place `"--print", full_prompt` last. Also strip any leading `"Субагент"` prefix when extracting `Ответ: ...`.
 - **Temp screenshots:** Always delete captured PNGs in a `finally`/completion handler after both CLIs finish or cancel.
 - **Do-Not-Touch:** `uv.lock` (edit only via `uv add`/`uv remove`).
 

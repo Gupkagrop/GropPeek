@@ -236,6 +236,10 @@ class AnswerOverlay(QWidget):
                 widget.deleteLater()
 
     def _reposition(self) -> None:
+        self._cards_layout.activate()
+        root_layout = self.layout()
+        if root_layout is not None:
+            root_layout.activate()
         self.adjustSize()
         cursor = QCursor.pos()
         screen = QGuiApplication.screenAt(cursor) or QGuiApplication.primaryScreen()

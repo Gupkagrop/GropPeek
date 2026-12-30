@@ -45,6 +45,10 @@ def test_build_agy_command_contains_model_effort_and_add_dir(tmp_path: Path) -> 
     cmd = build_agy_command("agy.exe", shot, "Тест", cfg)
     assert cmd[0] == "agy.exe"
     assert "--print" in cmd
+    print_idx = cmd.index("--print")
+    assert print_idx == len(cmd) - 2
+    assert not cmd[print_idx + 1].startswith("-")
+    assert "shot.png" in cmd[print_idx + 1]
     assert "gemini-helium-medium" in cmd
     assert "medium" in cmd
     assert "--add-dir" in cmd
