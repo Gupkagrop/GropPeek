@@ -1,10 +1,14 @@
-"""Захват экрана и области во временные PNG-файлы с безопасной очисткой."""
+"""Захват экрана, области и активного окна во временные PNG-файлы с безопасной очисткой."""
 
 from __future__ import annotations
 
 import contextlib
+import ctypes
+import ctypes.wintypes
+import sys
 import tempfile
 import uuid
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +16,8 @@ import mss
 import mss.tools
 
 TEMP_DIR_NAME = "grop_peek"
+_DWMWA_EXTENDED_FRAME_BOUNDS = 9
+_MIN_WINDOW_SIZE_PX = 10
 
 
 def create_temp_screenshot_path() -> Path:
@@ -56,9 +62,71 @@ def capture_region(left: int, top: int, width: int, height: int) -> Path:
         return _save_grab(sct, region, target)
 
 
+def _get_active_window_bounds() -> tuple[int, int, int, int]:
+    """Возвращает `(left, top, width, height)` активного окна Windows."""
+    if sys.platform != "win32":
+        raise RuntimeError("Захват активного окна поддерживается только в Windows.")
+    windll = getattr(ctypes, "windll", None)
+    if windll is None:
+        raise RuntimeError("Win32 API недоступен.")
+
+    user32 = windll.user32
+    hwnd = int(user32.GetForegroundWindow())
+    if not hwnd:
+        raise RuntimeError("Не удалось определить активное окно.")
+
+    rect = ctypes.wintypes.RECT()
+    hr = -1
+    dwmapi = getattr(windll, "dwmapi", None)
+    if dwmapi is not None:
+        try:
+            hr = int(
+                dwmapi.DwmGetWindowAttribute(
+                    hwnd,
+                    _DWMWA_EXTENDED_FRAME_BOUNDS,
+                    ctypes.byref(rect),
+                    ctypes.sizeof(rect),
+                )
+            )
+        except OSError, AttributeError:
+            hr = -1
+
+    if hr != 0 and not user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+        raise RuntimeError("Не удалось получить границы активного окна.")
+
+    left = int(rect.left)
+    top = int(rect.top)
+    width = int(rect.right - rect.left)
+    height = int(rect.bottom - rect.top)
+    if width <= _MIN_WINDOW_SIZE_PX or height <= _MIN_WINDOW_SIZE_PX:
+        raise RuntimeError("Активное окно слишком мало для захвата.")
+    return left, top, width, height
+
+
+def capture_active_window() -> Path:
+    """Делает скриншот текущего активного окна Windows."""
+    left, top, width, height = _get_active_window_bounds()
+    return capture_region(left, top, width, height)
+
+
+def save_image_bytes(png_bytes: bytes) -> Path:
+    """Сохраняет непустые байты изображения во временный PNG-файл."""
+    if not png_bytes:
+        raise ValueError("Данные изображения не должны быть пустыми.")
+    target = create_temp_screenshot_path()
+    target.write_bytes(png_bytes)
+    return target
+
+
 def safe_delete_file(path: Path | None) -> None:
     """Тихо удаляет временный файл, если он существует."""
     if path is None:
         return
     with contextlib.suppress(OSError):
         path.unlink(missing_ok=True)
+
+
+def safe_delete_files(paths: Iterable[Path | None]) -> None:
+    """Тихо удаляет набор временных файлов."""
+    for path in paths:
+        safe_delete_file(path)
