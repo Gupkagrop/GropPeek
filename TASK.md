@@ -4,37 +4,44 @@
 > **Назначение файла:** Живой журнал состояния проекта GropPeek для сквозной памяти между сессиями Antigravity и Codex.
 
 ## 1. Project Health & Stage
-- **Current Phase:** MVP Complete & Published
-- **Status:** Green (`ruff`, `mypy --strict`, `pytest`, `--smoke-test`)
-- **Last Updated:** 2026-12-30 12:41
-- **Active Branch:** `main`
+- **Current Phase:** GropPeek v0.2 — Orchestration & Docs (`app-wire`)
+- **Status:** Wave 1 merged; Wave 2 (`app-wire` + `ui-upgrade`) in integration
+- **Last Updated:** 2026-12-30
+- **Active Branch:** `swarm-app-wire-0bf40684`
 
 ## 2. Completed Milestones
-- Согласованы все требования в рамках `/grill-me` (захват, оверлей, параллельный запуск, пресеты, модели, хоткей, история, автозапуск, публичный репозиторий `Gupkagrop/GropPeek`).
-- Инициализирован проект на Python 3.14 + `uv` + PySide6 6.12.1 + `mss` 10.2.0 и проектный харнесс (`AGENTS.md`, `TASK.md`, `.gitignore`, `.antigravityignore`, `.repomixignore`, `.env.example`, `LICENSE`, `README.md`).
-- Реализованы модули ядра (`config`, `history`, `capture`, `cli_runner`, `hotkey`, `autostart`) и UI (`theme`, `overlay`, `region_selector`, `settings_dialog`, `tray`, `app`).
-- Написаны и пройдены 23 теста (`pytest`), статическая проверка (`mypy --strict`, `ruff check`, `ruff format --check`) и smoke-запуск (`uv run grop-peek --smoke-test`).
+- **v0.1 MVP:** Реализованы базовые модули ядра и UI, 23 теста, публикация в `Gupkagrop/GropPeek`.
+- **v0.2 Wave 1 (merged):**
+  - Расширены `config.py`, `history.py` (`history.json`, поиск, удаление, экспорт Markdown) и добавлен `consensus.py`.
+  - Расширены `capture.py` (активное окно, `save_image_bytes`), `hotkey.py` (конфликты, WDA-скрытие) и `cli_runner.py` (`RequestPayload`, `ConversationTurn`, форматы `short`/`detailed`/`raw`).
+  - Добавлены виджеты `clipboard_input.py`, `action_palette.py`, `multi_shot_bar.py`, `history_dialog.py`.
+  - Добавлен скрипт сборки `scripts/build_exe.py` и зависимость `pyinstaller` в группу `build`.
+- **v0.2 Wave 2 (`app-wire`):**
+  - Обновлён `src/grop_peek/app.py`: мульти-хоткеи, персистентная история, `_ActiveSession` с сохранением PNG до закрытия оверлея, режимы `parallel`/`race`/`fallback`/`agy_only`/`codex_only`, `auto_copy`, консенсус, судья, follow-up, серия снимков и `+ Скрин`, `ActionPalette`, буфер обмена, `HistoryDialog`, WDA-переключатель.
+  - Актуализированы `AGENTS.md` ($\le 80$ строк), `README.md` и `TASK.md`.
 
 ## 3. Active Task (Current Focus)
-- **Feature:** Аудит `.gitignore`/секретов и публикация `Gupkagrop/GropPeek` на GitHub
+- **Feature:** Интеграция Wave 2 (`ui-upgrade` + `app-wire`) и финальная проверка v0.2
 - **Target Files:**
-  - `src/grop_peek/`
-  - `tests/`
+  - `src/grop_peek/app.py`
+  - `AGENTS.md`
   - `README.md`
-- **Expected Outcome:** Публичный репозиторий `https://github.com/Gupkagrop/GropPeek` с описанием, топиками, MIT LICENSE и зелёным `main`.
-- **Last Actual Check:** `ruff`, `mypy --strict` (20 файлов), `pytest` (23 passed in 0.07s), `uv run grop-peek --smoke-test` — 0 ошибок (после переноса длинной строки в `app.py` выполняется повторная проверка `ruff`).
-- **Still to Verify:** Живой end-to-end вызов `agy` и `codex` на реальном скриншоте (по желанию пользователя), метаданные GitHub-репозитория.
+  - `TASK.md`
+- **Expected Outcome:** Полная оркестрация GropPeek v0.2, готовая к слиянию с обновлёнными `overlay.py`, `settings_dialog.py` и `tray.py`.
+- **Last Actual Check:** `ruff check`, `ruff format --check`, `py_compile` на `src/grop_peek/app.py` и проверка длины `AGENTS.md`.
+- **Still to Verify:** Полные `uv run mypy src tests`, `uv run pytest -x`, `uv run grop-peek --smoke-test` и сборка `uv run python scripts/build_exe.py` после слияния `ui-upgrade` + `app-wire`.
 - **Verification Plan:** `uv run ruff check src tests; uv run ruff format --check src tests; uv run mypy src tests; uv run pytest -x; uv run grop-peek --smoke-test`
 
 ## 4. Next Immediate Steps (Backlog)
-- [ ] Проверить живой захват экрана и реальные ответы `gemini-helium-medium` и `gpt-6.1-terra` в интерактивном запуске `uv run grop-peek`.
-- [ ] При необходимости добавить сборку в единый `.exe` (PyInstaller) и глобальную кнопку отмены.
+- [ ] Слить `ui-upgrade` и `app-wire` в общую ветку и прогнать полный прогон датчиков (`ruff`, `mypy`, `pytest`, `--smoke-test`).
+- [ ] Выполнить тестовую сборку `dist/GropPeek.exe` через `uv run python scripts/build_exe.py`.
 
 ## 5. Architectural Decisions & Blockers
 - **Decisions Log:**
   - `2026-12-30`: Выбран стек Python 3.14 + `uv` + PySide6 + `mss` + Win32 `RegisterHotKey`.
   - `2026-12-30`: Модели по умолчанию: `agy` → `gemini-helium-medium` (`medium`), `codex` → `gpt-6.1-terra` (`medium`).
   - `2026-12-30`: `codex exec` вызывается с `-` (промпт через `stdin`), `--ephemeral`, `-s read-only`, `-o <tmp>` — без искажения кириллицы и переносов строк в `cmd.exe`.
-  - `2026-12-30`: `agy` вызывается с `--print`, `--disable-slash-commands`, `--add-dir <temp_dir>`, `--output-format text`; постобработка удаляет префикс `"Субагент"` и извлекает строку `Ответ: ...`.
+  - `2026-12-30`: `agy` вызывается с `--print`, `--disable-slash-commands`, `--add-dir <temp_dir>`, `--output-format text`; постобработка удаляет префикс `"Субагент"`.
+  - `2026-12-30`: Временные PNG-файлы сессии хранятся на диске, пока открыт оверлей (для follow-up, судьи и `+ Скрин`), и удаляются через `safe_delete_files` при закрытии оверлея, новом захвате или `shutdown()`.
 - **Known Blockers / Warnings:**
-  - Нет.
+  - Полная проверка `mypy` на `app.py` возможна после слияния с веткой `ui-upgrade` (контракты `AnswerOverlay`, `SettingsDialog`, `TrayController`).
