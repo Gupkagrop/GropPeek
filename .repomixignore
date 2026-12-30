@@ -1,0 +1,35 @@
+# Dependencies & Virtual Environments
+.venv/
+venv/
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Build Outputs
+dist/
+build/
+out/
+*.exe
+*.dll
+*.msi
+
+# Test suites
+tests/
+
+# Binary & Media Assets
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.ico
+*.svg
+*.webp
+
+# Repomix, Worktrees & State outputs
+repomix-output.*
+.worktrees/
+TASK.md
+.git/
+.idea/
+.vscode/

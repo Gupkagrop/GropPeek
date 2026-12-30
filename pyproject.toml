@@ -1,0 +1,47 @@
+[project]
+name = "grop-peek"
+version = "0.1.0"
+description = "Мгновенный скриншот по хоткею с краткими ответами от agy CLI и codex CLI в компактном оверлее"
+readme = "README.md"
+authors = [
+    { name = "Gupkagrop", email = "denislopuhov3@gmail.com" }
+]
+requires-python = ">=3.14"
+dependencies = [
+    "mss>=10.2.0",
+    "pyside6>=6.12.1",
+]
+
+[project.scripts]
+grop-peek = "grop_peek.app:main"
+
+[build-system]
+requires = ["uv_build>=0.13.13,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "mypy>=2.5.0",
+    "pytest>=9.2.0",
+    "ruff>=0.17.8",
+]
+
+[tool.ruff]
+target-version = "py314"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.mypy]
+python_version = "3.14"
+strict = true
+warn_unused_ignores = true
+
+[[tool.mypy.overrides]]
+module = ["mss", "mss.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

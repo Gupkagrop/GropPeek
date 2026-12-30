@@ -1,0 +1,48 @@
+# Environment & secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*credentials*
+*secret*
+
+# Python & uv
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Build & packaging
+dist/
+build/
+out/
+*.exe
+*.spec
+*.msi
+
+# Ephemeral agent & worktree artifacts
+repomix-output.*
+.worktrees/
+
+# Local runtime & OS/IDE noise
+*.log
+*.png
+!docs/*.png
+tmp/
+.idea/
+.vscode/
+Thumbs.db
+desktop.ini
+Desktop.ini
+[Dd]esktop.ini
+$RECYCLE.BIN/
