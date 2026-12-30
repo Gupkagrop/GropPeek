@@ -4,10 +4,10 @@
 > **Назначение файла:** Живой журнал состояния проекта GropPeek для сквозной памяти между сессиями Antigravity и Codex.
 
 ## 1. Project Health & Stage
-- **Current Phase:** v0.2 Complete, Verified & Packaged
-- **Status:** Green (`ruff`, `mypy --strict`, `pytest` 55/55, live E2E `agy`+`codex`, `GropPeek.exe` 46.09 MB)
-- **Last Updated:** 2026-12-30 13:26
-- **Active Branch:** `main`
+- **Current Phase:** v0.3 Integration Complete (awaiting Wave 3 verifier)
+- **Status:** Green (`ruff`, `mypy --strict`, `pytest`, `grop-peek --smoke-test`)
+- **Last Updated:** 2026-12-30
+- **Active Branch:** `swarm-v03-app-8e79433d` (интеграция v0.3 Wave 2 поверх `b085b56`)
 
 ## 2. Completed Milestones
 - **v0.1:** MVP захвата экрана/области, параллельного запуска `agy` + `codex`, нормализации `Ответ: ...`, оверлея, трея, настроек, `GropPeek.bat`, харнесса и публикации `Gupkagrop/GropPeek`.
@@ -23,14 +23,17 @@
   - `app.py`: мульти-хоткеи, `race`/`fallback`/`parallel`/одиночный режимы, автокопирование, `_ActiveSession` с сохранением PNG до закрытия оверлея и безопасной отложенной очисткой (`_deferred_cleanup`), фолбэк провайдера-судьи, защита `history.add` от `OSError`.
   - `scripts/build_exe.py`: сборка автономного `dist/GropPeek.exe` (PyInstaller `--noconsole --onefile`, 46.09 MB).
 
+- **v0.3 (Wave 1 + Wave 2):**
+  - Wave 1 (`779f90d`, `97e2bf5`, `c3de18c`, `b085b56`): `autostart.py` (`sys.frozen`), `capture.py` (`get_cursor_physical_pos`, `clamp_region_to_bounds`, `cleanup_stale_screenshots`), `config.py` (миграция v0.1), `history.py` (`merge_from_disk`), `consensus.py`, `cli_runner.py`, HiDPI `RegionSelector`, `overlay.py` (`update_source_and_focus_followup`, `mark_provider_cancelled`, безопасные `http`/`https`-ссылки), сохранение буфера в `clipboard_input.py`, правки `history_dialog.py` и `settings_dialog.py`, версия `0.3.0`.
+  - Wave 2 (`app.py`, `tests/test_app_integration.py`, docs): `output_format` в `_ActiveSession` (авто-`detailed` для `custom_prompt`), IPC wake-up `OPEN_PALETTE` через `QLocalServer`, `cleanup_stale_screenshots()` при старте, `get_cursor_physical_pos()` для `capture_active_monitor`, задержка 90 мс для буфера, отмена провайдеров в `race`, лимит 5 кадров в `+ Скрин` с сохранением ответов и фокусом follow-up, скрытие follow-up/`+ Скрин` для истории, `merge_from_disk()` при включении `persist_history`, удаление избыточного `load()`.
+
 ## 3. Active Task (Current Focus)
-- **Feature:** Релиз GropPeek v0.2 завершён и прошёл кросс-модельную верификацию (`Claude Sonnet 5.5 (High)`).
-- **Review Commit:** `88eb69e`
-- **Last Actual Check:** 2026-12-30 — `ruff check`, `ruff format --check` (27 files), `mypy --strict` (27 files), `pytest -x` (55 passed), `uv run grop-peek --smoke-test` (exit 0), живые E2E (`agy short`, `codex short`, `agy detailed`), `dist/GropPeek.exe` (46.09 MB, `--smoke-test` exit 0).
-- **Still to Verify:** Ручной интерактивный прогон хоткеев и UI на реальном рабочем столе (если понадобится пользователю).
+- **Feature:** Интеграция GropPeek v0.3 (Wave 2) завершена; ожидание Wave 3 верификатора.
+- **Review Commit:** поверх `b085b56`
+- **Last Actual Check:** 2026-12-30 — `ruff check`, `ruff format --check` (30 files), `mypy --strict` (30 files), `pytest -x` (91 passed), `uv run grop-peek --smoke-test` (exit 0), `AGENTS.md` (43 строки).
+- **Still to Verify:** Кросс-модельная верификация Wave 3, пересборка `dist/GropPeek.exe` и при необходимости ручной интерактивный прогон на рабочем столе.
 
 ## 4. Next Immediate Steps (Backlog)
-- [ ] Опционально: при включении `persist_history` в настройках аккуратно сливать in-memory историю с существующим `history.json` вместо перезаписи.
 - [ ] Опционально: добавить переключатель маскирования чувствительного буфера в `history.json`.
 
 ## 5. Architectural Decisions & Blockers

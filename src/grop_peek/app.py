@@ -29,6 +29,8 @@ from grop_peek.capture import (
     capture_active_monitor,
     capture_active_window,
     capture_region,
+    cleanup_stale_screenshots,
+    get_cursor_physical_pos,
     safe_delete_file,
     safe_delete_files,
     save_image_bytes,
@@ -78,6 +80,7 @@ _HOTKEY_TOGGLE_ID = 0x4753
 _HOTKEY_PRESET_BASE_ID = 0x4800
 
 _INSTANCE_SOCKET = "grop_peek_single_instance_v1"
+_WAKE_OPEN_PALETTE = b"OPEN_PALETTE\n"
 _MAX_MULTI_SHOTS = 5
 _LOGGER = logging.getLogger(__name__)
 
@@ -100,6 +103,7 @@ class _ActiveSession:
     source_kind: str
     source_label: str
     execution_mode: ExecutionMode
+    output_format: OutputFormat
     last_question: str
     image_paths: list[Path] = field(default_factory=list)
     text_input: str = ""
@@ -177,8 +181,6 @@ class GropPeekController(QObject):
             path=get_history_path(),
             persist=self._settings.persist_history,
         )
-        if self._settings.persist_history:
-            self._history.load()
 
         self._run_generation = 0
         self._judge_generation = 0
@@ -239,7 +241,9 @@ class GropPeekController(QObject):
         )
         self._tray.multi_shot_requested.connect(self.start_multi_shot)
         self._tray.palette_requested.connect(self.open_palette)
-        self._tray.clipboard_requested.connect(self.capture_clipboard)
+        self._tray.clipboard_requested.connect(
+            lambda: QTimer.singleShot(90, self.capture_clipboard)
+        )
         self._tray.preset_selected.connect(self._on_preset_selected)
         self._tray.history_selected.connect(self._on_history_selected)
         self._tray.history_search_requested.connect(self._open_history_dialog)
@@ -410,7 +414,9 @@ class GropPeekController(QObject):
                 source_kind = "window"
             else:
                 cursor = QCursor.pos()
-                shot_path = capture_active_monitor((cursor.x(), cursor.y()))
+                shot_path = capture_active_monitor(
+                    get_cursor_physical_pos((cursor.x(), cursor.y()))
+                )
                 source_kind = "fullscreen"
         except (OSError, RuntimeError) as exc:
             self._tray.showMessage(
@@ -583,7 +589,9 @@ class GropPeekController(QObject):
                 shot_path = capture_active_window()
             else:
                 cursor = QCursor.pos()
-                shot_path = capture_active_monitor((cursor.x(), cursor.y()))
+                shot_path = capture_active_monitor(
+                    get_cursor_physical_pos((cursor.x(), cursor.y()))
+                )
             self._append_multi_shot(shot_path)
         except (OSError, RuntimeError) as exc:
             self._tray.showMessage(
@@ -640,10 +648,13 @@ class GropPeekController(QObject):
             return
 
         if source == "clipboard":
-            self.capture_clipboard(
-                preset_override=preset,
-                custom_prompt=custom_prompt,
-                execution_mode_override=exec_override,
+            QTimer.singleShot(
+                90,
+                lambda: self.capture_clipboard(
+                    preset_override=preset,
+                    custom_prompt=custom_prompt,
+                    execution_mode_override=exec_override,
+                ),
             )
             return
 
@@ -712,11 +723,15 @@ class GropPeekController(QObject):
             return
 
         question = config.custom_prompt.strip() or config.preset.prompt
+        effective_format: OutputFormat = (
+            "detailed" if config.custom_prompt.strip() else config.preset.output_format
+        )
         self._session = _ActiveSession(
             preset=config.preset,
             source_kind=source_kind,
             source_label=source_label,
             execution_mode=execution_mode,
+            output_format=effective_format,
             last_question=question,
             image_paths=list(image_paths),
             text_input=text_input,
@@ -724,7 +739,7 @@ class GropPeekController(QObject):
         )
         payload = RequestPayload(
             prompt=question,
-            output_format=config.preset.output_format,
+            output_format=self._session.output_format,
             image_paths=tuple(image_paths),
             text_input=text_input,
         )
@@ -763,7 +778,7 @@ class GropPeekController(QObject):
             position=self._settings.overlay_position,
             opacity=self._settings.overlay_opacity,
             auto_hide_seconds=self._settings.auto_hide_seconds,
-            output_format=self._session.preset.output_format,
+            output_format=self._session.output_format,
             source_label=self._session.source_label,
             show_followup=True,
             clear_position=clear_position,
@@ -818,6 +833,13 @@ class GropPeekController(QObject):
             if payload.ok:
                 if self._cancel_event is not None:
                     self._cancel_event.set()
+                winner = payload.provider.upper()
+                for name, _cfg in self._active_providers:
+                    if name not in self._session.results:
+                        self._overlay.mark_provider_cancelled(
+                            str(name),
+                            f"Остановлен — быстрее ответил {winner}",
+                        )
                 self._pending_count = 0
                 self._finalize_run()
                 return
@@ -851,7 +873,7 @@ class GropPeekController(QObject):
             position=self._settings.overlay_position,
             opacity=self._settings.overlay_opacity,
             auto_hide_seconds=self._settings.auto_hide_seconds,
-            output_format=self._session.preset.output_format,
+            output_format=self._session.output_format,
             source_label=self._session.source_label,
             show_followup=True,
             clear_position=False,
@@ -874,7 +896,7 @@ class GropPeekController(QObject):
         results_list = list(self._session.results.values())
         ok_results = [res for res in results_list if res.ok]
         if len(results_list) >= 2:
-            report = evaluate_consensus(results_list, self._session.preset.output_format)
+            report = evaluate_consensus(results_list, self._session.output_format)
             self._overlay.set_consensus(report, can_judge=len(ok_results) >= 2)
 
         auto_copied = False
@@ -893,7 +915,7 @@ class GropPeekController(QObject):
                 results=results_list,
                 source_kind=self._session.source_kind,
                 input_preview=self._session.input_preview,
-                output_format=self._session.preset.output_format,
+                output_format=self._session.output_format,
             )
         except OSError as exc:
             _LOGGER.warning("Не удалось сохранить историю на диск: %s", exc)
@@ -928,7 +950,7 @@ class GropPeekController(QObject):
 
         payload = RequestPayload(
             prompt=cleaned,
-            output_format=self._session.preset.output_format,
+            output_format=self._session.output_format,
             image_paths=tuple(self._session.image_paths),
             text_input=self._session.text_input,
             history_turns=tuple(self._session.turns),
@@ -962,11 +984,11 @@ class GropPeekController(QObject):
         judge_prompt = build_judge_prompt(
             self._session.last_question,
             results_list,
-            self._session.preset.output_format,
+            self._session.output_format,
         )
         payload = RequestPayload(
             prompt=judge_prompt,
-            output_format=self._session.preset.output_format,
+            output_format=self._session.output_format,
             image_paths=tuple(self._session.image_paths),
             text_input=self._session.text_input,
             history_turns=tuple(self._session.turns),
@@ -1010,34 +1032,34 @@ class GropPeekController(QObject):
     def _on_add_shot_requested(self) -> None:
         if self._session is None:
             return
+        if len(self._session.image_paths) >= _MAX_MULTI_SHOTS:
+            self._tray.showMessage(
+                APP_NAME,
+                "Достигнут лимит серии (5 скриншотов).",
+                QSystemTrayIcon.MessageIcon.Information,
+                2500,
+            )
+            return
         self._overlay.hide()
         QApplication.processEvents()
         self._selector_purpose = "add_shot"
         self._selector.start()
 
     def _attach_additional_shot(self, shot_path: Path) -> None:
-        if self._session is None:
+        if self._session is None or len(self._session.image_paths) >= _MAX_MULTI_SHOTS:
             safe_delete_file(shot_path)
             return
         self._session.image_paths.append(shot_path)
         self._session.source_kind = "multi"
         self._session.source_label = f"Серия ({len(self._session.image_paths)})"
-
+        self._overlay.update_source_and_focus_followup(
+            self._session.source_label,
+            can_add_more=len(self._session.image_paths) < _MAX_MULTI_SHOTS,
+            focus_followup=self._pending_count == 0,
+        )
         if self._pending_count > 0:
             self._overlay.show()
             self._overlay.raise_()
-            return
-
-        output_fmt: OutputFormat = self._session.preset.output_format
-        self._overlay.show_results(
-            preset_name=self._session.preset.name,
-            results=list(self._session.results.values()),
-            position=self._settings.overlay_position,
-            opacity=self._settings.overlay_opacity,
-            auto_hide_seconds=self._settings.auto_hide_seconds,
-            output_format=output_fmt,
-            source_label=self._session.source_label,
-        )
 
     def _cancel_workers(self) -> None:
         self._run_generation += 1
@@ -1104,6 +1126,8 @@ class GropPeekController(QObject):
             auto_hide_seconds=self._settings.auto_hide_seconds,
             output_format=output_format,
             source_label=source_label,
+            show_followup=False,
+            show_add_shot=False,
         )
 
     def _open_history_dialog(self) -> None:
@@ -1146,10 +1170,7 @@ class GropPeekController(QObject):
             path=get_history_path(),
         )
         if not prev_persist and self._settings.persist_history:
-            if self._history.items():
-                self._history.save()
-            else:
-                self._history.load()
+            self._history.merge_from_disk()
 
         if autostart_changed:
             set_autostart(self._settings.autostart)
@@ -1178,6 +1199,8 @@ def _acquire_single_instance() -> QLocalServer | None:
     probe = QLocalSocket()
     probe.connectToServer(_INSTANCE_SOCKET)
     if probe.waitForConnected(150):
+        probe.write(_WAKE_OPEN_PALETTE)
+        probe.waitForBytesWritten(150)
         probe.disconnectFromServer()
         return None
     QLocalServer.removeServer(_INSTANCE_SOCKET)
@@ -1185,6 +1208,37 @@ def _acquire_single_instance() -> QLocalServer | None:
     if not server.listen(_INSTANCE_SOCKET):
         return None
     return server
+
+
+def _bind_instance_server(
+    server: QLocalServer,
+    on_open_palette: Callable[[], None],
+) -> None:
+    """Подписывает QLocalServer на команду OPEN_PALETTE от повторного запуска."""
+
+    def _on_new_connection() -> None:
+        while server.hasPendingConnections():
+            socket = server.nextPendingConnection()
+            if socket is None:
+                continue
+            buffer = bytearray()
+            triggered = False
+
+            def _consume(sock: QLocalSocket = socket, buf: bytearray = buffer) -> None:
+                nonlocal triggered
+                available = sock.readAll().data()
+                if available:
+                    buf.extend(available)
+                if not triggered and b"OPEN_PALETTE" in buf:
+                    triggered = True
+                    on_open_palette()
+
+            socket.readyRead.connect(_consume)
+            socket.disconnected.connect(socket.deleteLater)
+            if socket.bytesAvailable() > 0:
+                _consume()
+
+    server.newConnection.connect(_on_new_connection)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1205,8 +1259,12 @@ def main(argv: list[str] | None = None) -> int:
     server = _acquire_single_instance()
     if server is None and not args.smoke_test:
         return 0
+    if server is not None:
+        cleanup_stale_screenshots()
 
     controller = GropPeekController(app)
+    if server is not None:
+        _bind_instance_server(server, controller.open_palette)
     if args.smoke_test:
         QTimer.singleShot(250, controller.shutdown)
     code = app.exec()
