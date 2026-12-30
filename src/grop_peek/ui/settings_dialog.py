@@ -44,6 +44,7 @@ from grop_peek.config import (
     PresetExecutionMode,
     PromptPreset,
     Settings,
+    default_presets,
 )
 from grop_peek.hotkey import find_hotkey_conflicts, validate_hotkey
 from grop_peek.ui.theme import DIALOG_QSS
@@ -296,8 +297,12 @@ class SettingsDialog(QDialog):
         add_btn.clicked.connect(self._on_add_preset)
         del_btn = QPushButton("Удалить")
         del_btn.clicked.connect(self._on_delete_preset)
+        reset_btn = QPushButton("Сбросить")
+        reset_btn.setToolTip("Восстановить встроенные пресеты по умолчанию")
+        reset_btn.clicked.connect(self._on_reset_presets)
         list_btns.addWidget(add_btn)
         list_btns.addWidget(del_btn)
+        list_btns.addWidget(reset_btn)
         left.addLayout(list_btns)
         layout.addLayout(left, 1)
 
@@ -429,6 +434,21 @@ class SettingsDialog(QDialog):
             return
         removed = self._presets.pop(row)
         if removed.id == self._active_preset_id:
+            self._active_preset_id = self._presets[0].id
+        self._reload_preset_list()
+
+    def _on_reset_presets(self) -> None:
+        answer = QMessageBox.question(
+            self,
+            "Сброс пресетов",
+            "Восстановить встроенные пресеты по умолчанию? Текущий список пресетов будет заменён.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        self._presets = default_presets()
+        if all(p.id != self._active_preset_id for p in self._presets):
             self._active_preset_id = self._presets[0].id
         self._reload_preset_list()
 

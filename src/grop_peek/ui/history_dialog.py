@@ -32,6 +32,8 @@ _SOURCE_LABELS: dict[str, str] = {
     "window": "Окно",
     "multi": "Серия",
     "clipboard": "Текст/Буфер",
+    "text": "Текст",
+    "clipboard_image": "Буфер",
 }
 
 
@@ -283,7 +285,13 @@ class HistoryDialog(QDialog):
         entry = self._current_entry()
         if entry is None:
             return
-        if self._store.delete(entry.id):
+        try:
+            deleted = self._store.delete(entry.id)
+        except OSError as exc:
+            QMessageBox.warning(self, "GropPeek", f"Не удалось обновить файл истории:\n{exc}")
+            self.refresh()
+            return
+        if deleted:
             self.refresh()
             self.history_changed.emit()
 
@@ -299,6 +307,11 @@ class HistoryDialog(QDialog):
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
-        self._store.clear()
+        try:
+            self._store.clear()
+        except OSError as exc:
+            QMessageBox.warning(self, "GropPeek", f"Не удалось обновить файл истории:\n{exc}")
+            self.refresh()
+            return
         self.refresh()
         self.history_changed.emit()
