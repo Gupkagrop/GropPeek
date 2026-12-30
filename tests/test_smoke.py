@@ -31,7 +31,7 @@ from grop_peek.capture import (
 
 def test_package_metadata() -> None:
     assert APP_NAME == "GropPeek"
-    assert __version__ == "0.3.0"
+    assert __version__ == "0.4.0"
 
 
 def test_pick_monitor_selects_cursor_screen() -> None:

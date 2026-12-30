@@ -6,6 +6,7 @@ import uuid
 from dataclasses import replace
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QShowEvent
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -47,6 +48,7 @@ from grop_peek.config import (
     default_presets,
 )
 from grop_peek.hotkey import find_hotkey_conflicts, validate_hotkey
+from grop_peek.ui.effects import apply_win11_dark_titlebar
 from grop_peek.ui.theme import DIALOG_QSS
 
 _CAPTURE_ITEMS: tuple[tuple[CaptureMode, str], ...] = (
@@ -142,6 +144,7 @@ class SettingsDialog(QDialog):
         self._active_preset_id = settings.active_preset_id
         self._current_preset_index = -1
         self._result_settings: Settings | None = None
+        self._dwm_styled = False
 
         root = QVBoxLayout(self)
         tabs = QTabWidget()
@@ -168,6 +171,12 @@ class SettingsDialog(QDialog):
         root.addLayout(buttons)
 
         self._reload_preset_list()
+
+    def showEvent(self, event: QShowEvent) -> None:
+        super().showEvent(event)
+        if not self._dwm_styled:
+            apply_win11_dark_titlebar(int(self.winId()))
+            self._dwm_styled = True
 
     def _build_general_tab(self, settings: Settings) -> QWidget:
         tab = QWidget()

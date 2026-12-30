@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QGuiApplication, QShowEvent
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -24,7 +24,8 @@ from PySide6.QtWidgets import (
 )
 
 from grop_peek.history import HistoryEntry, HistoryStore
-from grop_peek.ui.theme import BG_CARD, BORDER_SUBTLE, DIALOG_QSS, TEXT_PRIMARY
+from grop_peek.ui.effects import apply_win11_dark_titlebar
+from grop_peek.ui.theme import DIALOG_QSS, TACTILE_SCROLLBAR_QSS, TEXT_PRIMARY
 
 _SOURCE_LABELS: dict[str, str] = {
     "fullscreen": "Экран",
@@ -47,6 +48,7 @@ class HistoryDialog(QDialog):
         super().__init__(parent)
         self._store = store
         self._visible_entries: list[HistoryEntry] = []
+        self._dwm_styled = False
 
         self.setWindowTitle("История запросов — GropPeek")
         self.setMinimumSize(780, 520)
@@ -91,14 +93,19 @@ class HistoryDialog(QDialog):
         self._detail_browser.setStyleSheet(
             f"""
             QTextBrowser {{
-                background-color: {BG_CARD};
+                background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+                    stop:0 rgba(12, 17, 28, 228),
+                    stop:1 rgba(19, 26, 42, 212));
                 color: {TEXT_PRIMARY};
-                border: 1px solid {BORDER_SUBTLE};
-                border-radius: 8px;
-                padding: 10px 12px;
+                border: 1px solid rgba(255, 255, 255, 24);
+                border-top: 1px solid rgba(2, 5, 12, 235);
+                border-bottom: 1px solid rgba(255, 255, 255, 38);
+                border-radius: 10px;
+                padding: 12px 14px;
                 font-size: 13px;
             }}
             """
+            + TACTILE_SCROLLBAR_QSS
         )
         splitter.addWidget(self._detail_browser)
         splitter.setStretchFactor(0, 2)
@@ -138,6 +145,12 @@ class HistoryDialog(QDialog):
         root.addLayout(actions_row)
 
         self.refresh()
+
+    def showEvent(self, event: QShowEvent) -> None:
+        super().showEvent(event)
+        if not self._dwm_styled:
+            apply_win11_dark_titlebar(int(self.winId()))
+            self._dwm_styled = True
 
     def refresh(self) -> None:
         """Обновляет список фильтров пресетов и отфильтрованные записи."""

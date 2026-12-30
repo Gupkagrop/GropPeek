@@ -4,8 +4,8 @@
 > **Назначение файла:** Живой журнал состояния проекта GropPeek для сквозной памяти между сессиями Antigravity и Codex.
 
 ## 1. Project Health & Stage
-- **Current Phase:** v0.3 Complete, Verified & Packaged
-- **Status:** Green (`ruff`, `mypy --strict`, `pytest` 93/93, `grop-peek --smoke-test`, `GropPeek.exe` 46.11 MB)
+- **Current Phase:** v0.4 Complete, Verified & Packaged
+- **Status:** Green (`ruff`, `mypy --strict`, `pytest` 98/98, `grop-peek --smoke-test`, `GropPeek.exe` 46.13 MB, smoke OK)
 - **Last Updated:** 2026-12-30
 - **Active Branch:** `main`
 
@@ -28,8 +28,15 @@
   - Wave 2 (`562a364`): `output_format` в `_ActiveSession` (авто-`detailed` для `custom_prompt`), IPC wake-up `OPEN_PALETTE` через `QLocalServer`, `cleanup_stale_screenshots()` при старте, `get_cursor_physical_pos()` для `capture_active_monitor`, задержка 90 мс для буфера, отмена провайдеров в `race`, лимит 5 кадров в `+ Скрин` с сохранением ответов и фокусом follow-up, скрытие follow-up/`+ Скрин` для истории, `merge_from_disk()` при включении `persist_history`, удаление избыточного `load()`.
   - Wave 3 (`1dd6bbc`, по находкам `v03-verifier`): сброс `_hovered = False` в `hideEvent()`/`show_loading()`/`dismiss()`, проверка `isValid()` + `host()` в `is_safe_external_url()`, per-socket `buffer`/`triggered` (лимит 256 байт) в `_attach_socket()`, YAML frontmatter на строке 1 в `.agents/skills/pytest-coverage/SKILL.md`.
 
+- **v0.4 («Aeroglass Tactile Obsidian» UI & Animations):**
+  - `ui/effects.py`: `SHADOW_MARGIN = 12`, `apply_win11_dark_titlebar()` (Win11 DWM dark mode + round corners + slate border), `paint_glass_shell()` (6-step ambient shadow, smoked glass gradient, atmospheric refraction, specular sheen, inner bevel rim), `paint_tactile_card()` (micro-shadow, bevel, luminous arrival sweep), `GlassEntranceAnimator` (`windowOpacity` + internal `float_offset` без изменения `pos()`), `GlassShimmerBar` (aurora shimmer bar, автоостановка в `hideEvent`), `StatusJewel` (физический стеклянный LED с пульсацией только в `loading`/`judge`).
+  - `ui/theme.py`: тактильные QSS-токены (`TACTILE_BTN_QSS`, `TACTILE_PRIMARY_BTN_QSS`, `TACTILE_PILL_BTN_QSS`, `TACTILE_ICON_BTN_QSS`, `TACTILE_INPUT_QSS`, `TACTILE_COMBO_QSS`, `TACTILE_SCROLLBAR_QSS`, `TRAY_MENU_QSS`), обновлённая `DIALOG_QSS` (глянцевый ползунок, выпуклые кнопки, углублённые поля) и программные векторные иконки (`build_app_icon`, `build_pin_icon`, `build_close_icon`, `build_send_icon`, `build_copy_icon`, `build_plus_frame_icon`, `build_judge_icon`).
+  - `ui/overlay.py`: 2-строчная шапка (нулевое обрезание русских бейджей), `widget.hide()` + `setParent(None)` в `_clear_cards`/`_clear_judge_card` (устранено фантомное наложение), `StatusJewel`, световой свайп прибытия ответа, `GlassShimmerBar`, ручка перетаскивания, векторные иконки.
+  - `ui/action_palette.py`, `ui/multi_shot_bar.py`, `ui/region_selector.py`, `ui/settings_dialog.py`, `ui/history_dialog.py`, `ui/tray.py`: единый полупрозрачный тактильный стиль, плавные появления, пульсация счётчика серии, угловые L-скобы и стеклянная пилюля размеров в селекторе, Win11 DWM chrome для диалогов и дымчатое меню трея.
+  - Тесты (`tests/test_ui_widgets.py`): проверки аниматоров, остановки циклов, DWM-гардов, векторных иконок и offscreen `grab()`-рендера всех окон.
+
 ## 3. Active Task (Current Focus)
-- **Feature:** Релиз GropPeek v0.3.0 завершён и прошёл кросс-модельную верификацию (`Gemini Neon (High)`).
+- **Feature:** Релиз GropPeek v0.4.0 завершён, проверен тестами, визуальным рендером и пересборкой `.exe`.
 - **Review Commit:** `1dd6bbc`
 - **Last Actual Check:** 2026-12-30 — `ruff check`, `ruff format --check` (30 files), `mypy --strict` (30 files), `pytest -x` (93 passed), `uv run grop-peek --smoke-test` (exit 0), read-only миграция реального `%APPDATA%\GropPeek\settings.json` (6 пресетов, сохранены `region`/`cursor`/`low`/`gemini-helium`/`gpt-6.1-terra`), `dist/GropPeek.exe` (46.11 MB, `--smoke-test` exit 0), `AGENTS.md` (43 строки).
 - **Still to Verify:** Ручной интерактивный прогон хоткеев и UI на реальном рабочем столе (если понадобится пользователю).

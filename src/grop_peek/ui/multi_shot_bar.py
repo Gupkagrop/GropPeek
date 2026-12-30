@@ -1,23 +1,23 @@
-"""Компактная плавающая панель для серийного захвата нескольких снимков."""
+"""Компактная стеклянная док-панель для серийного захвата нескольких снимков."""
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QColor, QCursor, QGuiApplication, QKeyEvent, QPainter, QPen
+from PySide6.QtCore import QEasingCurve, QSize, Qt, QVariantAnimation, Signal
+from PySide6.QtGui import QCursor, QGuiApplication, QHideEvent, QKeyEvent, QPainter
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QWidget
 
+from grop_peek.ui.effects import SHADOW_MARGIN, GlassEntranceAnimator, paint_glass_shell
 from grop_peek.ui.theme import (
-    ACCENT,
-    BG_CARD_ALT,
-    BG_DARK,
-    BORDER_SUBTLE,
+    TACTILE_BTN_QSS,
+    TACTILE_ICON_BTN_QSS,
+    TACTILE_PRIMARY_BTN_QSS,
     TEXT_MUTED,
-    TEXT_PRIMARY,
+    build_close_icon,
 )
 
 
 class MultiShotBar(QWidget):
-    """Плавающая панель вверху монитора для сбора серии скриншотов."""
+    """Плавающая стеклянная панель вверху монитора для сбора серии скриншотов."""
 
     capture_requested = Signal(str)
     submit_requested = Signal()
@@ -27,6 +27,15 @@ class MultiShotBar(QWidget):
         super().__init__(parent)
         self._max_shots = 5
         self._count = 0
+        self._pulse_strength = 0.0
+        self._animator = GlassEntranceAnimator(self, start_offset=-5.0, duration_ms=180)
+
+        self._pulse_anim = QVariantAnimation(self)
+        self._pulse_anim.setDuration(280)
+        self._pulse_anim.setStartValue(1.0)
+        self._pulse_anim.setEndValue(0.0)
+        self._pulse_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._pulse_anim.valueChanged.connect(self._on_pulse_changed)
 
         self.setWindowFlags(
             Qt.WindowType.Tool
@@ -38,35 +47,28 @@ class MultiShotBar(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
 
         root = QHBoxLayout(self)
-        root.setContentsMargins(12, 8, 12, 8)
+        root.setContentsMargins(
+            SHADOW_MARGIN + 12,
+            SHADOW_MARGIN + 8,
+            SHADOW_MARGIN + 12,
+            SHADOW_MARGIN + 8,
+        )
         root.setSpacing(8)
 
         self._counter_label = QLabel("Серия: 0 / 5")
-        self._counter_label.setStyleSheet(
-            f"color: {TEXT_PRIMARY}; font-size: 12px; font-weight: 700;"
-        )
+        self._apply_counter_style(0.0)
         root.addWidget(self._counter_label)
 
-        btn_style = f"""
-            QPushButton {{
-                background-color: {BG_CARD_ALT};
-                color: {TEXT_PRIMARY};
-                border: 1px solid {BORDER_SUBTLE};
-                border-radius: 6px;
+        btn_style = (
+            TACTILE_BTN_QSS
+            + """
+            QPushButton {
                 padding: 5px 10px;
                 font-size: 12px;
-                font-weight: 500;
-            }}
-            QPushButton:hover:enabled {{
-                border-color: {ACCENT};
-                background-color: #283145;
-            }}
-            QPushButton:disabled {{
-                color: {TEXT_MUTED};
-                border-color: {BORDER_SUBTLE};
-                background-color: {BG_DARK};
-            }}
-        """
+                border-radius: 8px;
+            }
+            """
+        )
 
         self._add_screen_btn = QPushButton("+ Экран")
         self._add_region_btn = QPushButton("+ Область")
@@ -90,56 +92,69 @@ class MultiShotBar(QWidget):
         self._submit_btn = QPushButton("Отправить")
         self._submit_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._submit_btn.setStyleSheet(
-            f"""
-            QPushButton {{
-                background-color: {ACCENT};
-                color: #0B1120;
-                border: none;
-                border-radius: 6px;
-                padding: 5px 12px;
+            TACTILE_PRIMARY_BTN_QSS
+            + """
+            QPushButton {
+                padding: 5px 13px;
                 font-size: 12px;
-                font-weight: 700;
-            }}
-            QPushButton:hover:enabled {{ background-color: #7DD3FC; }}
-            QPushButton:disabled {{
-                background-color: {BG_CARD_ALT};
-                color: {TEXT_MUTED};
-            }}
+            }
             """
         )
         self._submit_btn.clicked.connect(self.submit_requested.emit)
         root.addWidget(self._submit_btn)
 
-        close_btn = QPushButton("×")
+        close_btn = QPushButton()
         close_btn.setFixedSize(24, 24)
+        close_btn.setIcon(build_close_icon(TEXT_MUTED, 12))
+        close_btn.setIconSize(QSize(12, 12))
         close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        close_btn.setStyleSheet(
-            f"""
-            QPushButton {{
-                background: transparent;
-                color: {TEXT_MUTED};
-                border: none;
-                font-size: 16px;
-                font-weight: 700;
-            }}
-            QPushButton:hover {{ color: {TEXT_PRIMARY}; }}
-            """
-        )
+        close_btn.setToolTip("Отменить серию (Esc)")
+        close_btn.setStyleSheet(TACTILE_ICON_BTN_QSS)
         close_btn.clicked.connect(self._on_cancel)
         root.addWidget(close_btn)
 
         self.set_count(0)
 
+    def _apply_counter_style(self, glow: float) -> None:
+        bg_alpha = int(28 + 62 * glow)
+        border_alpha = int(42 + 165 * glow)
+        self._counter_label.setStyleSheet(
+            f"""
+            QLabel {{
+                background: rgba(56, 189, 248, {bg_alpha});
+                color: #E0F2FE;
+                border: 1px solid rgba(125, 211, 252, {border_alpha});
+                border-radius: 10px;
+                padding: 4px 10px;
+                font-size: 12px;
+                font-weight: 700;
+            }}
+            """
+        )
+
+    def _on_pulse_changed(self, value: object) -> None:
+        self._pulse_strength = float(str(value))
+        self._apply_counter_style(self._pulse_strength)
+
     def paintEvent(self, event: object) -> None:
         del event
         painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        bg = QColor(BG_DARK)
-        bg.setAlpha(242)
-        painter.setBrush(bg)
-        painter.setPen(QPen(QColor(BORDER_SUBTLE), 1))
-        painter.drawRoundedRect(self.rect().adjusted(1, 1, -1, -1), 10, 10)
+        paint_glass_shell(
+            painter,
+            self.rect(),
+            opacity=0.90,
+            radius=15.0,
+            shadow_margin=SHADOW_MARGIN,
+            y_offset=self._animator.float_offset,
+        )
         painter.end()
+
+    def hideEvent(self, event: QHideEvent) -> None:
+        self._animator.stop_and_reset()
+        self._pulse_anim.stop()
+        self._pulse_strength = 0.0
+        self._apply_counter_style(0.0)
+        super().hideEvent(event)
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
         if event.key() == Qt.Key.Key_Escape:
@@ -159,7 +174,7 @@ class MultiShotBar(QWidget):
             return
         avail = screen.availableGeometry()
         x = avail.left() + max(0, (avail.width() - self.width()) // 2)
-        y = avail.top() + 14
+        y = avail.top() + 8
         self.move(x, y)
 
     def _on_cancel(self) -> None:
@@ -171,17 +186,23 @@ class MultiShotBar(QWidget):
         self._max_shots = max(1, max_shots)
         self.set_count(0)
         self._position_top_center()
+        self._animator.start()
         self.show()
         self.raise_()
 
     def set_count(self, count: int) -> None:
         """Обновляет счётчик кадров и доступность кнопок добавления и отправки."""
+        previous = self._count
         self._count = max(0, count)
         self._counter_label.setText(f"Серия: {self._count} / {self._max_shots}")
         can_add = self._count < self._max_shots
         for btn in self._add_buttons:
             btn.setEnabled(can_add)
         self._submit_btn.setEnabled(self._count > 0)
+
+        if self._count > previous and self.isVisible():
+            self._pulse_anim.stop()
+            self._pulse_anim.start()
 
     def finish(self) -> None:
         """Скрывает панель после завершения или отмены серии."""

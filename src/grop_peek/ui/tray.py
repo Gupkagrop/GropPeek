@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QMenu, QSystemTrayIcon
 from grop_peek import APP_NAME
 from grop_peek.config import Settings
 from grop_peek.history import HistoryEntry
-from grop_peek.ui.theme import build_app_icon
+from grop_peek.ui.theme import TRAY_MENU_QSS, build_app_icon
 
 _MODE_LABELS: dict[str, str] = {
     "fullscreen": "экран",
@@ -42,6 +42,8 @@ class TrayController(QSystemTrayIcon):
         self._capture_menu = QMenu("Захват", self._menu)
         self._preset_menu = QMenu("Пресет", self._menu)
         self._history_menu = QMenu("История (0)", self._menu)
+        for menu in (self._menu, self._capture_menu, self._preset_menu, self._history_menu):
+            menu.setStyleSheet(TRAY_MENU_QSS)
         self._settings = settings
         self._history: list[HistoryEntry] = []
 

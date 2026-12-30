@@ -1,19 +1,25 @@
-"""Полноэкранный селектор произвольной области на всех мониторах."""
+"""Полноэкранный селектор произвольной области с тактильным стеклянным видоискателем."""
 
 from __future__ import annotations
 
-from PySide6.QtCore import QPoint, QRect, Qt, Signal
+from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, Qt, Signal
 from PySide6.QtGui import (
     QColor,
+    QCursor,
+    QFont,
+    QFontMetrics,
     QGuiApplication,
     QKeyEvent,
+    QLinearGradient,
     QMouseEvent,
     QPainter,
     QPen,
 )
 from PySide6.QtWidgets import QWidget
 
-from grop_peek.ui.theme import ACCENT
+from grop_peek.ui.theme import ACCENT, TEXT_PRIMARY
+
+_HINT_TEXT = "Выделите область  ·  Esc или ПКМ — отмена"
 
 
 def logical_rect_to_physical(
@@ -71,22 +77,97 @@ class RegionSelector(QWidget):
             return QRect()
         return QRect(self._origin, self._current).normalized()
 
+    @staticmethod
+    def _draw_glass_pill(painter: QPainter, text: str, center_x: float, top_y: float) -> None:
+        font = QFont("Segoe UI", 9, QFont.Weight.DemiBold)
+        painter.setFont(font)
+        metrics = QFontMetrics(font)
+        pad_x = 12.0
+        pad_y = 6.0
+        pill_w = float(metrics.horizontalAdvance(text)) + pad_x * 2.0
+        pill_h = float(metrics.height()) + pad_y * 2.0
+        pill_rect = QRectF(center_x - pill_w / 2.0, top_y, pill_w, pill_h)
+        radius = pill_h / 2.0
+
+        # Мягкая тень под пилюлей
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(2, 5, 12, 95))
+        painter.drawRoundedRect(pill_rect.translated(0.0, 2.0), radius, radius)
+
+        bg_grad = QLinearGradient(pill_rect.topLeft(), pill_rect.bottomLeft())
+        bg_grad.setColorAt(0.0, QColor(28, 38, 58, 224))
+        bg_grad.setColorAt(1.0, QColor(13, 18, 29, 232))
+        painter.setBrush(bg_grad)
+        painter.setPen(QPen(QColor(255, 255, 255, 62), 1.0))
+        painter.drawRoundedRect(pill_rect, radius, radius)
+
+        painter.setPen(QColor(TEXT_PRIMARY))
+        painter.drawText(pill_rect, Qt.AlignmentFlag.AlignCenter, text)
+
+    @staticmethod
+    def _draw_corner_brackets(painter: QPainter, rect: QRectF) -> None:
+        leg = min(12.0, rect.width() * 0.35, rect.height() * 0.35)
+        if leg < 3.0:
+            return
+        pen = QPen(QColor("#BAE6FD"), 2.5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
+        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        painter.setPen(pen)
+
+        left, top, right, bottom = rect.left(), rect.top(), rect.right(), rect.bottom()
+        # Левый верхний
+        painter.drawLine(QPointF(left, top + leg), QPointF(left, top))
+        painter.drawLine(QPointF(left, top), QPointF(left + leg, top))
+        # Правый верхний
+        painter.drawLine(QPointF(right - leg, top), QPointF(right, top))
+        painter.drawLine(QPointF(right, top), QPointF(right, top + leg))
+        # Левый нижний
+        painter.drawLine(QPointF(left, bottom - leg), QPointF(left, bottom))
+        painter.drawLine(QPointF(left, bottom), QPointF(left + leg, bottom))
+        # Правый нижний
+        painter.drawLine(QPointF(right - leg, bottom), QPointF(right, bottom))
+        painter.drawLine(QPointF(right, bottom), QPointF(right, bottom - leg))
+
     def paintEvent(self, event: object) -> None:
         del event
         painter = QPainter(self)
-        painter.fillRect(self.rect(), QColor(0, 0, 0, 105))
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.fillRect(self.rect(), QColor(8, 12, 22, 118))
 
         rect = self._selection_rect()
+        if self._origin is None:
+            cursor_screen = QGuiApplication.screenAt(QCursor.pos()) or (
+                QGuiApplication.primaryScreen()
+            )
+            if cursor_screen is not None:
+                avail = cursor_screen.availableGeometry()
+                local_cx = float(avail.center().x() - self._virtual_rect.left())
+                local_top = float(avail.top() - self._virtual_rect.top()) + 28.0
+            else:
+                local_cx = float(self.width()) / 2.0
+                local_top = 28.0
+            self._draw_glass_pill(painter, _HINT_TEXT, local_cx, local_top)
+            painter.end()
+            return
+
         if rect.isValid() and rect.width() > 2 and rect.height() > 2:
+            sel = QRectF(rect)
             painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Clear)
             painter.fillRect(rect, Qt.GlobalColor.transparent)
             painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
-            painter.setPen(QPen(QColor(ACCENT), 2))
-            painter.drawRect(rect)
 
-            label = f"{rect.width()} × {rect.height()}"
-            painter.setPen(QColor("#EDF2F7"))
-            painter.drawText(rect.left() + 6, max(18, rect.top() - 8), label)
+            # Мягкий внешний ореол и чёткая рамка видоискателя
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.setPen(QPen(QColor(56, 189, 248, 55), 4.0))
+            painter.drawRect(sel)
+            painter.setPen(QPen(QColor(ACCENT), 1.5))
+            painter.drawRect(sel)
+
+            self._draw_corner_brackets(painter, sel)
+
+            dim_text = f"{rect.width()} × {rect.height()} px"
+            pill_top = sel.top() - 34.0 if sel.top() >= 42.0 else sel.top() + 8.0
+            pill_cx = max(72.0, min(float(self.width()) - 72.0, sel.left() + 60.0))
+            self._draw_glass_pill(painter, dim_text, pill_cx, pill_top)
         painter.end()
 
     def mousePressEvent(self, event: QMouseEvent) -> None:

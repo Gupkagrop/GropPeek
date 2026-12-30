@@ -1,11 +1,11 @@
-"""Быстрая палитра действий в стиле Spotlight возле курсора."""
+"""Воздушная тактильная палитра действий в стиле Spotlight возле курсора."""
 
 from __future__ import annotations
 
 from typing import Literal
 
-from PySide6.QtCore import QEvent, QObject, Qt, Signal
-from PySide6.QtGui import QColor, QCursor, QGuiApplication, QKeyEvent, QPainter, QPen
+from PySide6.QtCore import QEvent, QObject, QSize, Qt, Signal
+from PySide6.QtGui import QCursor, QGuiApplication, QHideEvent, QKeyEvent, QPainter
 from PySide6.QtWidgets import (
     QButtonGroup,
     QComboBox,
@@ -20,14 +20,17 @@ from PySide6.QtWidgets import (
 )
 
 from grop_peek.config import Settings
+from grop_peek.ui.effects import SHADOW_MARGIN, GlassEntranceAnimator, paint_glass_shell
 from grop_peek.ui.theme import (
-    ACCENT,
-    BG_CARD,
-    BG_CARD_ALT,
-    BG_DARK,
-    BORDER_SUBTLE,
+    TACTILE_COMBO_QSS,
+    TACTILE_ICON_BTN_QSS,
+    TACTILE_INPUT_QSS,
+    TACTILE_PILL_BTN_QSS,
+    TACTILE_PRIMARY_BTN_QSS,
+    TACTILE_SCROLLBAR_QSS,
     TEXT_MUTED,
     TEXT_PRIMARY,
+    build_close_icon,
 )
 
 PaletteSource = Literal["fullscreen", "region", "window", "multi", "clipboard"]
@@ -61,7 +64,7 @@ _DIGIT_KEYS: tuple[Qt.Key, ...] = (
 
 
 class ActionPalette(QWidget):
-    """Всплывающая тёмная палитра для выбора источника, пресета и промпта."""
+    """Всплывающая стеклянная палитра для выбора источника, пресета и промпта."""
 
     submitted = Signal(dict)
 
@@ -69,6 +72,7 @@ class ActionPalette(QWidget):
         super().__init__(parent)
         self._source_buttons: dict[PaletteSource, QPushButton] = {}
         self._selected_source: PaletteSource = "fullscreen"
+        self._animator = GlassEntranceAnimator(self, start_offset=7.0, duration_ms=180)
 
         self.setWindowFlags(
             Qt.WindowType.Tool
@@ -76,10 +80,15 @@ class ActionPalette(QWidget):
             | Qt.WindowType.WindowStaysOnTopHint
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
-        self.setFixedWidth(500)
+        self.setFixedWidth(544)
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(14, 12, 14, 12)
+        root.setContentsMargins(
+            SHADOW_MARGIN + 14,
+            SHADOW_MARGIN + 12,
+            SHADOW_MARGIN + 14,
+            SHADOW_MARGIN + 12,
+        )
         root.setSpacing(10)
 
         header = QHBoxLayout()
@@ -87,27 +96,19 @@ class ActionPalette(QWidget):
         title = QLabel("GropPeek · Быстрый запуск")
         title.setStyleSheet(f"color: {TEXT_PRIMARY}; font-size: 13px; font-weight: 700;")
         header.addWidget(title)
-
-        hint = QLabel("Enter — запуск · 1–6 — пресет · Esc — скрыть")
-        hint.setStyleSheet(f"color: {TEXT_MUTED}; font-size: 11px;")
-        header.addWidget(hint)
         header.addStretch(1)
 
-        close_btn = QPushButton("×")
-        close_btn.setFixedSize(22, 22)
+        hint = QLabel("Enter — запуск · 1–6 · Esc")
+        hint.setStyleSheet(f"color: {TEXT_MUTED}; font-size: 11px;")
+        header.addWidget(hint)
+
+        close_btn = QPushButton()
+        close_btn.setFixedSize(24, 24)
+        close_btn.setIcon(build_close_icon(TEXT_MUTED, 12))
+        close_btn.setIconSize(QSize(12, 12))
         close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        close_btn.setStyleSheet(
-            f"""
-            QPushButton {{
-                background: transparent;
-                color: {TEXT_MUTED};
-                border: none;
-                font-size: 16px;
-                font-weight: 700;
-            }}
-            QPushButton:hover {{ color: {TEXT_PRIMARY}; }}
-            """
-        )
+        close_btn.setToolTip("Скрыть (Esc)")
+        close_btn.setStyleSheet(TACTILE_ICON_BTN_QSS)
         close_btn.clicked.connect(self.hide)
         header.addWidget(close_btn)
         root.addLayout(header)
@@ -120,29 +121,7 @@ class ActionPalette(QWidget):
             btn = QPushButton(label)
             btn.setCheckable(True)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            btn.setStyleSheet(
-                f"""
-                QPushButton {{
-                    background-color: {BG_CARD_ALT};
-                    color: {TEXT_MUTED};
-                    border: 1px solid {BORDER_SUBTLE};
-                    border-radius: 14px;
-                    padding: 5px 11px;
-                    font-size: 12px;
-                    font-weight: 500;
-                }}
-                QPushButton:hover {{
-                    border-color: {ACCENT};
-                    color: {TEXT_PRIMARY};
-                }}
-                QPushButton:checked {{
-                    background-color: {ACCENT};
-                    color: #0B1120;
-                    border-color: {ACCENT};
-                    font-weight: 700;
-                }}
-                """
-            )
+            btn.setStyleSheet(TACTILE_PILL_BTN_QSS)
             btn.clicked.connect(lambda _checked=False, s=source_id: self._set_source(s))
             self._source_group.addButton(btn)
             self._source_buttons[source_id] = btn
@@ -151,22 +130,14 @@ class ActionPalette(QWidget):
         root.addLayout(pills_row)
 
         self._prompt_edit = QLineEdit()
-        self._prompt_edit.setPlaceholderText(
-            "Свой запрос к скриншоту или тексту (Enter — отправить выбранный пресет)…"
-        )
+        self._prompt_edit.setPlaceholderText("Свой запрос к скриншоту или тексту…")
         self._prompt_edit.setStyleSheet(
-            f"""
-            QLineEdit {{
-                background-color: {BG_CARD};
-                color: {TEXT_PRIMARY};
-                border: 1px solid {BORDER_SUBTLE};
-                border-radius: 8px;
-                padding: 9px 11px;
+            TACTILE_INPUT_QSS
+            + """
+            QLineEdit {
+                padding: 9px 12px;
                 font-size: 13px;
-                selection-background-color: {ACCENT};
-                selection-color: #0B1120;
-            }}
-            QLineEdit:focus {{ border-color: {ACCENT}; }}
+            }
             """
         )
         self._prompt_edit.returnPressed.connect(self._submit)
@@ -174,31 +145,43 @@ class ActionPalette(QWidget):
         root.addWidget(self._prompt_edit)
 
         self._preset_list = QListWidget()
-        self._preset_list.setMaximumHeight(196)
+        self._preset_list.setMinimumHeight(216)
+        self._preset_list.setMaximumHeight(232)
         self._preset_list.setStyleSheet(
             f"""
             QListWidget {{
-                background-color: {BG_CARD};
+                background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+                    stop:0 rgba(10, 14, 24, 180),
+                    stop:1 rgba(18, 24, 38, 165));
                 color: {TEXT_PRIMARY};
-                border: 1px solid {BORDER_SUBTLE};
-                border-radius: 8px;
-                padding: 4px;
+                border: 1px solid rgba(255, 255, 255, 22);
+                border-top: 1px solid rgba(2, 5, 12, 220);
+                border-bottom: 1px solid rgba(255, 255, 255, 36);
+                border-radius: 10px;
+                padding: 5px;
                 outline: none;
                 font-size: 13px;
             }}
             QListWidget::item {{
-                padding: 6px 10px;
-                border-radius: 6px;
+                padding: 7px 10px;
+                border-radius: 7px;
+                margin: 1px 0;
+                border: 1px solid transparent;
             }}
             QListWidget::item:selected {{
-                background-color: {BG_CARD_ALT};
-                color: {ACCENT};
+                background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+                    stop:0 rgba(56, 189, 248, 76),
+                    stop:1 rgba(14, 165, 233, 46));
+                color: #E0F2FE;
+                border: 1px solid rgba(125, 211, 252, 125);
+                border-top: 1px solid rgba(224, 242, 254, 145);
                 font-weight: 600;
             }}
             QListWidget::item:hover:!selected {{
-                background-color: rgba(33, 40, 56, 150);
+                background: rgba(255, 255, 255, 18);
             }}
             """
+            + TACTILE_SCROLLBAR_QSS
         )
         self._preset_list.itemDoubleClicked.connect(lambda _item: self._submit())
         root.addWidget(self._preset_list)
@@ -209,17 +192,11 @@ class ActionPalette(QWidget):
         for mode_id, mode_label in _EXECUTION_MODES:
             self._mode_combo.addItem(mode_label, mode_id)
         self._mode_combo.setStyleSheet(
-            f"""
-            QComboBox {{
-                background-color: {BG_CARD_ALT};
-                color: {TEXT_PRIMARY};
-                border: 1px solid {BORDER_SUBTLE};
-                border-radius: 6px;
-                padding: 6px 10px;
-                font-size: 12px;
-                min-width: 195px;
-            }}
-            QComboBox:focus {{ border-color: {ACCENT}; }}
+            TACTILE_COMBO_QSS
+            + """
+            QComboBox {
+                min-width: 205px;
+            }
             """
         )
         footer.addWidget(self._mode_combo)
@@ -227,20 +204,7 @@ class ActionPalette(QWidget):
 
         submit_btn = QPushButton("Запустить")
         submit_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        submit_btn.setStyleSheet(
-            f"""
-            QPushButton {{
-                background-color: {ACCENT};
-                color: #0B1120;
-                border: none;
-                border-radius: 6px;
-                padding: 7px 16px;
-                font-size: 12px;
-                font-weight: 700;
-            }}
-            QPushButton:hover {{ background-color: #7DD3FC; }}
-            """
-        )
+        submit_btn.setStyleSheet(TACTILE_PRIMARY_BTN_QSS)
         submit_btn.clicked.connect(self._submit)
         footer.addWidget(submit_btn)
         root.addLayout(footer)
@@ -248,13 +212,19 @@ class ActionPalette(QWidget):
     def paintEvent(self, event: object) -> None:
         del event
         painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        bg = QColor(BG_DARK)
-        bg.setAlpha(246)
-        painter.setBrush(bg)
-        painter.setPen(QPen(QColor(BORDER_SUBTLE), 1))
-        painter.drawRoundedRect(self.rect().adjusted(1, 1, -1, -1), 12, 12)
+        paint_glass_shell(
+            painter,
+            self.rect(),
+            opacity=0.90,
+            radius=16.0,
+            shadow_margin=SHADOW_MARGIN,
+            y_offset=self._animator.float_offset,
+        )
         painter.end()
+
+    def hideEvent(self, event: QHideEvent) -> None:
+        self._animator.stop_and_reset()
+        super().hideEvent(event)
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
         if self._handle_navigation_key(event):
@@ -319,7 +289,7 @@ class ActionPalette(QWidget):
         if screen is None:
             return
         avail = screen.availableGeometry()
-        margin = 12
+        margin = 8
         w, h = self.width(), self.height()
 
         min_x = avail.left() + margin
@@ -328,7 +298,7 @@ class ActionPalette(QWidget):
         max_y = max(min_y, avail.bottom() - h - margin)
 
         x = min(max(cursor.x() - w // 2, min_x), max_x)
-        y = min(max(cursor.y() + 18, min_y), max_y)
+        y = min(max(cursor.y() + 14, min_y), max_y)
         self.move(x, y)
 
     def open_near_cursor(self, settings: Settings) -> None:
@@ -356,6 +326,7 @@ class ActionPalette(QWidget):
             self._preset_list.setCurrentRow(selected_row)
 
         self._position_near_cursor()
+        self._animator.start()
         self.show()
         self.raise_()
         self.activateWindow()

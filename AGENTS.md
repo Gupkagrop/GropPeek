@@ -20,7 +20,7 @@
 ## 3. Architecture Boundaries & Docs Map
 - **Layers (forward-only):** `config` / `history` -> `capture` / `cli_runner` / `autostart` / `hotkey` / `consensus` -> `ui` -> `app`
 - No Qt imports in `config.py`, `history.py`, `capture.py`, `cli_runner.py`, `autostart.py`, or `consensus.py`.
-- **UI & Build:** `ui/` holds `overlay`, `tray`, `settings_dialog`, `region_selector`, `action_palette`, `clipboard_input`, `multi_shot_bar`, `history_dialog`, `theme`; `scripts/build_exe.py` builds Windows `.exe`.
+- **UI & Build:** `ui/` holds `effects`, `overlay`, `tray`, `settings_dialog`, `region_selector`, `action_palette`, `clipboard_input`, `multi_shot_bar`, `history_dialog`, `theme`; `scripts/build_exe.py` builds Windows `.exe`.
 - **Local Skills:** `.agents/skills/modern-python`, `.agents/skills/python-pro`.
 - **State & Docs:** `TASK.md`, `README.md`, `.env.example`.
 

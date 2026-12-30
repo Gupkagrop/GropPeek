@@ -268,3 +268,197 @@ def test_clipboard_snapshot_and_restore_preserves_unknown_formats() -> None:
 
     _restore_clipboard(clipboard, "", QImage(), preserve_unknown=False)
     clipboard.clear.assert_called_once()
+
+
+def test_glass_entrance_animator_never_moves_widget(qapp: QApplication) -> None:
+    """Аниматор появления не меняет widget.pos() и чисто сбрасывает прозрачность."""
+    from PySide6.QtWidgets import QWidget
+
+    from grop_peek.ui.effects import GlassEntranceAnimator
+
+    widget = QWidget()
+    widget.resize(120, 80)
+    widget.move(240, 180)
+    widget.show()
+    anim = GlassEntranceAnimator(widget, start_offset=6.0, duration_ms=120)
+    try:
+        anim.start()
+        assert widget.pos() == QPoint(240, 180)
+        assert anim.float_offset == pytest.approx(6.0)
+        assert widget.windowOpacity() < 1.0
+
+        qapp.processEvents()
+        assert widget.pos() == QPoint(240, 180)
+
+        anim.stop_and_reset()
+        assert anim.float_offset == 0.0
+        assert widget.windowOpacity() == pytest.approx(1.0)
+        assert widget.pos() == QPoint(240, 180)
+    finally:
+        widget.close()
+
+
+def test_shimmer_bar_and_status_jewel_stop_when_hidden(qapp: QApplication) -> None:
+    """Зацикленные анимации загрузки останавливаются при скрытии и смене статуса."""
+    del qapp
+    from grop_peek.ui.effects import GlassShimmerBar, StatusJewel
+
+    bar = GlassShimmerBar()
+    bar.resize(200, 5)
+    bar.show()
+    assert bar.is_animating() is True
+    bar.setVisible(False)
+    assert bar.is_animating() is False
+    bar.show()
+    assert bar.is_animating() is True
+    bar.hide()
+    assert bar.is_animating() is False
+
+    jewel = StatusJewel("loading")
+    jewel.show()
+    assert str(jewel.state) == "loading"
+    assert jewel.is_animating() is True
+    jewel.set_state("ok")
+    assert str(jewel.state) == "ok"
+    assert jewel.is_animating() is False
+    jewel.set_state("judge")
+    assert jewel.is_animating() is True
+    jewel.hide()
+    assert jewel.is_animating() is False
+
+
+def test_apply_win11_dark_titlebar_guards() -> None:
+    """DWM-хелпер безопасно возвращает False для невалидного HWND и не-Windows."""
+    from grop_peek.ui.effects import apply_win11_dark_titlebar
+
+    assert apply_win11_dark_titlebar(0) is False
+    assert apply_win11_dark_titlebar(-1) is False
+    with patch("grop_peek.ui.effects.sys.platform", "linux"):
+        assert apply_win11_dark_titlebar(12345) is False
+
+
+def test_vector_icon_builders_return_non_null_icons(qapp: QApplication) -> None:
+    """Все программные векторные иконки рисуются в непустые QPixmap."""
+    del qapp
+    from grop_peek.ui.theme import (
+        build_app_icon,
+        build_close_icon,
+        build_copy_icon,
+        build_judge_icon,
+        build_pin_icon,
+        build_plus_frame_icon,
+        build_send_icon,
+    )
+
+    icons = [
+        build_app_icon(64),
+        build_pin_icon(False, 16),
+        build_pin_icon(True, 16),
+        build_close_icon(),
+        build_send_icon(),
+        build_copy_icon(False),
+        build_copy_icon(True),
+        build_plus_frame_icon(),
+        build_judge_icon(),
+    ]
+    for icon in icons:
+        assert not icon.isNull()
+        assert not icon.pixmap(16, 16).isNull()
+
+
+def test_glass_widgets_render_smoke(qapp: QApplication) -> None:
+    """Все обновлённые окна и виджеты успешно отрисовываются в offscreen QPixmap."""
+    from grop_peek.config import Settings
+    from grop_peek.consensus import ConsensusReport
+    from grop_peek.history import HistoryStore
+    from grop_peek.ui.action_palette import ActionPalette
+    from grop_peek.ui.history_dialog import HistoryDialog
+    from grop_peek.ui.multi_shot_bar import MultiShotBar
+    from grop_peek.ui.region_selector import RegionSelector
+    from grop_peek.ui.settings_dialog import SettingsDialog
+
+    overlay = AnswerOverlay()
+    palette = ActionPalette()
+    bar = MultiShotBar()
+    selector = RegionSelector()
+    settings = Settings()
+    settings_dlg = SettingsDialog(settings)
+    store = HistoryStore(max_items=20, path=None, persist=False)
+    store.add(
+        preset_name="Краткий ответ",
+        capture_mode="region",
+        results=[ProviderResult("agy", "gemini-helium", True, "Ответ: 42", 180)],
+        source_kind="region",
+    )
+    history_dlg = HistoryDialog(store)
+    try:
+        overlay.show_loading(
+            "Тест / Вопрос",
+            [("agy", "gemini-helium"), ("codex", "gpt-6.1-terra")],
+            "top_right",
+            0.90,
+            0,
+            source_label="Область",
+            clear_position=True,
+        )
+        qapp.processEvents()
+        assert not overlay.grab().isNull()
+
+        overlay.update_result(ProviderResult("agy", "gemini-helium", True, "Ответ: B) 42", 120))
+        overlay.update_result(ProviderResult("codex", "gpt-6.1-terra", True, "Ответ: B) 42", 140))
+        overlay.set_consensus(
+            ConsensusReport(kind="match", label="Совпало", detail="Оба провайдера согласны"),
+            can_judge=True,
+        )
+        overlay.mark_finished(auto_copied=True)
+        qapp.processEvents()
+        assert not overlay.grab().isNull()
+
+        overlay.show_results(
+            "Объясни подробно",
+            [
+                ProviderResult(
+                    "agy",
+                    "gemini-helium",
+                    True,
+                    "### Решение\n\n```python\nprint(42)\n```",
+                    220,
+                )
+            ],
+            "top_right",
+            0.90,
+            0,
+            output_format="detailed",
+            source_label="Окно",
+        )
+        qapp.processEvents()
+        assert not overlay.grab().isNull()
+
+        palette.open_near_cursor(settings)
+        qapp.processEvents()
+        assert not palette.grab().isNull()
+
+        bar.start(5)
+        bar.set_count(2)
+        qapp.processEvents()
+        assert not bar.grab().isNull()
+
+        selector.resize(640, 360)
+        selector.show()
+        qapp.processEvents()
+        assert not selector.grab().isNull()
+
+        settings_dlg.show()
+        qapp.processEvents()
+        assert not settings_dlg.grab().isNull()
+
+        history_dlg.show()
+        qapp.processEvents()
+        assert not history_dlg.grab().isNull()
+    finally:
+        overlay.dismiss()
+        palette.hide()
+        bar.finish()
+        selector.hide()
+        settings_dlg.close()
+        history_dlg.close()
