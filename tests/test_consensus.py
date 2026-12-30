@@ -130,3 +130,43 @@ def test_build_judge_prompt_includes_answers_and_format_guidance() -> None:
 
     prompt_raw = build_judge_prompt("Распознай текст", results, "raw")
     assert "без" in prompt_raw.lower()
+
+
+def test_consensus_normalizes_cyrillic_lookalike_options() -> None:
+    assert (
+        evaluate_consensus([_ok("agy", "Ответ: B"), _ok("codex", "Ответ: В")], "short").kind
+        == "match"
+    )
+    assert evaluate_consensus([_ok("agy", "A"), _ok("codex", "А")], "short").kind == "match"
+    assert evaluate_consensus([_ok("agy", "C"), _ok("codex", "С")], "short").kind == "match"
+    assert (
+        evaluate_consensus([_ok("agy", "Вариант Р"), _ok("codex", "p.")], "short").kind == "match"
+    )
+
+
+def test_consensus_matches_bare_token_with_parenthetical_explanation() -> None:
+    assert (
+        evaluate_consensus(
+            [_ok("agy", "Ответ: 42"), _ok("codex", "Ответ: 42 (сорок два)")],
+            "short",
+        ).kind
+        == "match"
+    )
+    assert (
+        evaluate_consensus(
+            [_ok("agy", "Ответ: B (Париж)"), _ok("codex", "Ответ: В")],
+            "short",
+        ).kind
+        == "match"
+    )
+    assert (
+        evaluate_consensus(
+            [_ok("agy", "Ответ: 42 (сорок)"), _ok("codex", "Ответ: 43 (сорок)")],
+            "short",
+        ).kind
+        == "mismatch"
+    )
+    assert (
+        evaluate_consensus([_ok("agy", "B) Париж"), _ok("codex", "B) Берлин")], "short").kind
+        == "mismatch"
+    )

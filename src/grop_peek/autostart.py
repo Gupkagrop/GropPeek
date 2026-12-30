@@ -12,8 +12,10 @@ RUN_KEY_PATH = r"Software\Microsoft\Windows\CurrentVersion\Run"
 
 
 def build_launch_command() -> str:
-    """Формирует команду запуска без консольного окна, если доступен pythonw."""
+    """Формирует команду запуска: для frozen .exe без `-m grop_peek`, иначе через pythonw."""
     executable = Path(sys.executable)
+    if getattr(sys, "frozen", False):
+        return f'"{executable}"'
     pythonw = executable.with_name("pythonw.exe")
     runner = pythonw if pythonw.exists() else executable
     return f'"{runner}" -m grop_peek'

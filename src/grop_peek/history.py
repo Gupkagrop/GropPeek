@@ -239,6 +239,34 @@ class HistoryStore:
                 break
         self._items = deque(parsed, maxlen=self._max_items)
 
+    def merge_from_disk(self) -> None:
+        """Объединяет записи в памяти с history.json (приоритет у записей в памяти)."""
+        disk_entries: list[HistoryEntry] = []
+        if self._path is not None and self._path.exists():
+            try:
+                raw = json.loads(self._path.read_text(encoding="utf-8"))
+            except OSError, json.JSONDecodeError:
+                raw = None
+            if isinstance(raw, list):
+                for item in raw:
+                    entry = _parse_history_entry(item)
+                    if entry is not None:
+                        disk_entries.append(entry)
+
+        merged: list[HistoryEntry] = []
+        seen_ids: set[str] = set()
+        for entry in (*self._items, *disk_entries):
+            if entry.id and entry.id in seen_ids:
+                continue
+            if entry.id:
+                seen_ids.add(entry.id)
+            merged.append(entry)
+            if len(merged) >= self._max_items:
+                break
+        self._items = deque(merged, maxlen=self._max_items)
+        if self._persist and self._path is not None:
+            self.save()
+
     def save(self) -> None:
         """Атомарно сохраняет историю на диск в UTF-8 JSON без BOM."""
         if self._path is None:

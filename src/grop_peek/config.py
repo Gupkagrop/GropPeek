@@ -44,6 +44,17 @@ VALID_PRESET_EXECUTION_MODES: tuple[PresetExecutionMode, ...] = (
 )
 VALID_JUDGE_PROVIDERS: tuple[JudgeProvider, ...] = ("agy", "codex")
 
+_LEGACY_V01_PROMPTS: dict[str, str] = {
+    "code": (
+        "Найди суть ошибки или решение задачи по коду на скриншоте. "
+        "Ответь очень кратко в формате: Ответ: <причина или фикс>."
+    ),
+    "translate": (
+        "Переведи основной текст со скриншота на русский язык. "
+        "Ответь кратко в формате: Ответ: <перевод>."
+    ),
+}
+
 
 @dataclass(frozen=True)
 class PromptPreset:
@@ -282,6 +293,34 @@ def _parse_presets(raw: object) -> list[PromptPreset]:
     return result or default_presets()
 
 
+def _is_legacy_v01_config(data: dict[str, object]) -> bool:
+    """Определяет чистый конфиг формата v0.1 для миграции встроенных пресетов."""
+    raw_presets = data.get("presets")
+    if not isinstance(raw_presets, list):
+        return False
+    if "execution_mode" in data or "palette_hotkey" in data or "persist_history" in data:
+        return False
+    return all(isinstance(item, dict) and "output_format" not in item for item in raw_presets)
+
+
+def _migrate_legacy_v01_presets(presets: list[PromptPreset]) -> list[PromptPreset]:
+    """Обновляет нетронутые v0.1 пресеты code/translate и добавляет explain/ocr."""
+    defaults_by_id = {preset.id: preset for preset in default_presets()}
+    migrated: list[PromptPreset] = []
+    for preset in presets:
+        legacy_prompt = _LEGACY_V01_PROMPTS.get(preset.id)
+        if legacy_prompt is not None and preset.prompt == legacy_prompt:
+            migrated.append(defaults_by_id[preset.id])
+        else:
+            migrated.append(preset)
+
+    existing_ids = {preset.id for preset in migrated}
+    for builtin_id in ("explain", "ocr"):
+        if builtin_id not in existing_ids:
+            migrated.append(defaults_by_id[builtin_id])
+    return migrated
+
+
 def settings_from_dict(data: dict[str, object]) -> Settings:
     """Собирает валидированный объект Settings из словаря JSON."""
     defaults = Settings()
@@ -299,6 +338,8 @@ def settings_from_dict(data: dict[str, object]) -> Settings:
     )
     auto_hide = _parse_int(data.get("auto_hide_seconds"), defaults.auto_hide_seconds, 0, 120)
     presets = _parse_presets(data.get("presets"))
+    if _is_legacy_v01_config(data):
+        presets = _migrate_legacy_v01_presets(presets)
     active_id = str(data.get("active_preset_id", defaults.active_preset_id)).strip()
     if all(p.id != active_id for p in presets):
         active_id = presets[0].id

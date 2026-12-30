@@ -368,13 +368,59 @@ def _wait_process(
             pending_input = None
 
 
+_CODEX_BANNER_PREFIXES = (
+    "openai codex",
+    "reading prompt from stdin",
+    "--------",
+    "workdir:",
+    "model:",
+    "provider:",
+    "approval:",
+    "sandbox:",
+    "reasoning",
+    "session id:",
+    "mcp:",
+)
+_ERROR_KEYWORDS = (
+    "error",
+    "failed",
+    "exception",
+    "ошибка",
+    "timeout",
+    "unauthorized",
+    "quota",
+    "invalid",
+)
+
+
+def _split_clean_lines(text: str) -> list[str]:
+    cleaned = _ANSI_RE.sub("", text)
+    return [line.strip() for line in cleaned.splitlines() if line.strip()]
+
+
+def _is_banner_line(line: str) -> bool:
+    return line.casefold().startswith(_CODEX_BANNER_PREFIXES)
+
+
 def _extract_error(returncode: int, stderr: str, stdout: str) -> str:
-    detail = stderr.strip() or stdout.strip() or f"Код выхода {returncode}"
-    detail = _ANSI_RE.sub("", detail)
-    first_line = detail.splitlines()[0].strip()
-    if len(first_line) > 160:
-        return first_line[:157] + "…"
-    return first_line
+    raw = stderr.strip() or stdout.strip()
+    if not raw:
+        return f"Код выхода {returncode}"
+    lines = _split_clean_lines(raw)
+    if not lines:
+        return f"Код выхода {returncode}"
+    non_banner = [line for line in lines if not _is_banner_line(line)]
+    if not non_banner and stderr.strip() and stdout.strip():
+        out_lines = _split_clean_lines(stdout.strip())
+        non_banner = [line for line in out_lines if not _is_banner_line(line)]
+    error_line = next(
+        (line for line in non_banner if any(kw in line.casefold() for kw in _ERROR_KEYWORDS)),
+        None,
+    )
+    chosen = error_line or (non_banner[0] if non_banner else lines[0])
+    if len(chosen) > 160:
+        return chosen[:157] + "…"
+    return chosen
 
 
 def run_provider_request(

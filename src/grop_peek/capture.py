@@ -7,6 +7,7 @@ import ctypes
 import ctypes.wintypes
 import sys
 import tempfile
+import time
 import uuid
 from collections.abc import Iterable
 from pathlib import Path
@@ -44,10 +45,68 @@ def _save_grab(sct: Any, region: dict[str, int], target: Path) -> Path:
     return target
 
 
+def get_cursor_physical_pos(fallback: tuple[int, int]) -> tuple[int, int]:
+    """Возвращает физические координаты курсора Windows; при ошибке — fallback."""
+    if sys.platform != "win32":
+        return fallback
+    windll = getattr(ctypes, "windll", None)
+    if windll is None:
+        return fallback
+    point = ctypes.wintypes.POINT()
+    try:
+        if windll.user32.GetCursorPos(ctypes.byref(point)):
+            return int(point.x), int(point.y)
+    except OSError, AttributeError:
+        return fallback
+    return fallback
+
+
+def clamp_region_to_bounds(
+    left: int,
+    top: int,
+    width: int,
+    height: int,
+    bounds: dict[str, int],
+) -> tuple[int, int, int, int]:
+    """Обрезает область захвата по границам виртуального рабочего стола."""
+    min_left = bounds["left"]
+    min_top = bounds["top"]
+    max_right = min_left + bounds["width"]
+    max_bottom = min_top + bounds["height"]
+
+    clamped_left = max(left, min_left)
+    clamped_top = max(top, min_top)
+    clamped_right = min(left + width, max_right)
+    clamped_bottom = min(top + height, max_bottom)
+    clamped_width = clamped_right - clamped_left
+    clamped_height = clamped_bottom - clamped_top
+    if clamped_width <= _MIN_WINDOW_SIZE_PX or clamped_height <= _MIN_WINDOW_SIZE_PX:
+        raise RuntimeError("Активное окно слишком мало или находится за пределами экрана.")
+    return clamped_left, clamped_top, clamped_width, clamped_height
+
+
+def _get_virtual_screen_bounds() -> dict[str, int] | None:
+    """Возвращает границы виртуального рабочего стола через mss.MSS().monitors[0]."""
+    try:
+        with mss.MSS() as sct:
+            monitors = list(sct.monitors)
+            if not monitors:
+                return None
+            mon = monitors[0]
+            return {
+                "left": int(mon["left"]),
+                "top": int(mon["top"]),
+                "width": int(mon["width"]),
+                "height": int(mon["height"]),
+            }
+    except OSError, RuntimeError, AttributeError, KeyError, ValueError, TypeError:
+        return None
+
+
 def capture_active_monitor(cursor_pos: tuple[int, int]) -> Path:
     """Делает скриншот монитора, на котором сейчас расположен курсор."""
     target = create_temp_screenshot_path()
-    with mss.mss() as sct:
+    with mss.MSS() as sct:
         monitor = _pick_monitor(list(sct.monitors), cursor_pos)
         return _save_grab(sct, monitor, target)
 
@@ -58,7 +117,7 @@ def capture_region(left: int, top: int, width: int, height: int) -> Path:
         raise ValueError("Ширина и высота области должны быть положительными.")
     target = create_temp_screenshot_path()
     region = {"left": left, "top": top, "width": width, "height": height}
-    with mss.mss() as sct:
+    with mss.MSS() as sct:
         return _save_grab(sct, region, target)
 
 
@@ -106,6 +165,9 @@ def _get_active_window_bounds() -> tuple[int, int, int, int]:
 def capture_active_window() -> Path:
     """Делает скриншот текущего активного окна Windows."""
     left, top, width, height = _get_active_window_bounds()
+    bounds = _get_virtual_screen_bounds()
+    if bounds is not None:
+        left, top, width, height = clamp_region_to_bounds(left, top, width, height, bounds)
     return capture_region(left, top, width, height)
 
 
@@ -130,3 +192,21 @@ def safe_delete_files(paths: Iterable[Path | None]) -> None:
     """Тихо удаляет набор временных файлов."""
     for path in paths:
         safe_delete_file(path)
+
+
+def cleanup_stale_screenshots(
+    max_age_seconds: int = 3600,
+    temp_dir: Path | None = None,
+) -> int:
+    """Удаляет временные файлы shot_*.png старше max_age_seconds и возвращает число удалённых."""
+    target_dir = temp_dir if temp_dir is not None else Path(tempfile.gettempdir()) / TEMP_DIR_NAME
+    if not target_dir.exists():
+        return 0
+    cutoff = time.time() - max(0, max_age_seconds)
+    deleted = 0
+    for path in target_dir.glob("shot_*.png"):
+        with contextlib.suppress(OSError):
+            if path.is_file() and path.stat().st_mtime < cutoff:
+                path.unlink()
+                deleted += 1
+    return deleted

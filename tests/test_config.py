@@ -218,3 +218,66 @@ def test_resolve_execution_mode_and_soft_migration() -> None:
     assert low_limit.history_limit == 10
     bool_limit = settings_from_dict({"history_limit": True})
     assert bool_limit.history_limit == 200
+
+
+def test_legacy_v01_config_migrates_untouched_presets_and_appends_missing() -> None:
+    legacy_data: dict[str, object] = {
+        "hotkey": "Ctrl+Alt+Q",
+        "capture_mode": "fullscreen",
+        "presets": [
+            {"id": "answer", "name": "Краткий ответ", "prompt": "Дай короткий ответ."},
+            {"id": "quiz", "name": "Тест / Вопрос", "prompt": "Выбери вариант."},
+            {
+                "id": "code",
+                "name": "Код / Ошибка",
+                "prompt": (
+                    "Найди суть ошибки или решение задачи по коду на скриншоте. "
+                    "Ответь очень кратко в формате: Ответ: <причина или фикс>."
+                ),
+            },
+            {
+                "id": "translate",
+                "name": "Перевод",
+                "prompt": (
+                    "Переведи основной текст со скриншота на русский язык. "
+                    "Ответь кратко в формате: Ответ: <перевод>."
+                ),
+            },
+        ],
+    }
+    migrated = settings_from_dict(legacy_data)
+    by_id = {p.id: p for p in migrated.presets}
+    defaults_by_id = {p.id: p for p in default_presets()}
+
+    assert [p.id for p in migrated.presets] == [
+        "answer",
+        "quiz",
+        "code",
+        "translate",
+        "explain",
+        "ocr",
+    ]
+    assert by_id["code"] == defaults_by_id["code"]
+    assert by_id["translate"] == defaults_by_id["translate"]
+    assert by_id["explain"] == defaults_by_id["explain"]
+    assert by_id["ocr"] == defaults_by_id["ocr"]
+    assert by_id["answer"].prompt == "Дай короткий ответ."
+    assert by_id["quiz"].prompt == "Выбери вариант."
+
+
+def test_legacy_v01_config_preserves_custom_prompts() -> None:
+    legacy_data: dict[str, object] = {
+        "hotkey": "Ctrl+Alt+Q",
+        "presets": [
+            {"id": "code", "name": "Мой код", "prompt": "Мой кастомный промпт кода."},
+            {"id": "translate", "name": "Мой перевод", "prompt": "Переводи на английский."},
+        ],
+    }
+    migrated = settings_from_dict(legacy_data)
+    by_id = {p.id: p for p in migrated.presets}
+
+    assert by_id["code"].prompt == "Мой кастомный промпт кода."
+    assert by_id["code"].output_format == "detailed"
+    assert by_id["translate"].prompt == "Переводи на английский."
+    assert "explain" in by_id
+    assert "ocr" in by_id

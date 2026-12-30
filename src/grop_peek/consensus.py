@@ -24,8 +24,24 @@ _PREFIX_WORD_OPTION_RE = re.compile(
     re.IGNORECASE,
 )
 _PREFIX_PUNCT_OPTION_RE = re.compile(
-    r"^([a-zа-яё]|\d{1,2})\s*[\)\.:—-]\s+",
+    r"^([a-zа-яё]|\d{1,2})\s*(?:[\)\.:—-]\s+|\s+\()",
     re.IGNORECASE,
+)
+_CYRILLIC_LOOKALIKES = str.maketrans(
+    {
+        "а": "a",
+        "в": "b",
+        "с": "c",
+        "е": "e",
+        "н": "h",
+        "к": "k",
+        "м": "m",
+        "о": "o",
+        "р": "p",
+        "т": "t",
+        "х": "x",
+        "у": "y",
+    }
 )
 
 
@@ -52,13 +68,13 @@ def _extract_option_token(text: str) -> tuple[str | None, bool]:
     stripped = _strip_answer_prefix(text).strip().lower()
     bare_match = _BARE_OPTION_RE.match(stripped)
     if bare_match is not None:
-        return bare_match.group(1), True
+        return bare_match.group(1).translate(_CYRILLIC_LOOKALIKES), True
     word_match = _PREFIX_WORD_OPTION_RE.match(stripped)
     if word_match is not None:
-        return word_match.group(1), False
+        return word_match.group(1).translate(_CYRILLIC_LOOKALIKES), False
     punct_match = _PREFIX_PUNCT_OPTION_RE.match(stripped)
     if punct_match is not None:
-        return punct_match.group(1), False
+        return punct_match.group(1).translate(_CYRILLIC_LOOKALIKES), False
     return None, False
 
 

@@ -305,3 +305,53 @@ def test_wait_process_drains_large_output_without_deadlock() -> None:
     assert stdout.strip() == "x" * 120_000
     assert elapsed < 4.0
     assert proc.returncode == 0
+
+
+def test_run_provider_request_extracts_codex_error_past_banner(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(cli_runner, "resolve_codex_binary", lambda: "codex.cmd")
+    banner_stderr = (
+        "\x1b[1mOpenAI Codex v0.42.0 (research preview)\x1b[0m\n"
+        "--------\n"
+        "workdir: C:\\Users\\denis\\project\n"
+        "model: gpt-6.1-terra\n"
+        "provider: openai\n"
+        "approval: never\n"
+        "sandbox: read-only\n"
+        "reasoning effort: medium\n"
+        "session id: 0195a0bc-1234-7890-abcd-1234567890ab\n"
+        "mcp: basic-memory\n"
+        "Reading prompt from stdin...\n"
+        "ERROR: Quota exceeded for current billing period\n"
+    )
+
+    fake_proc = MagicMock()
+    fake_proc.stdin = None
+    fake_proc.poll.return_value = 1
+    fake_proc.returncode = 1
+    fake_proc.communicate.return_value = ("", banner_stderr)
+    monkeypatch.setattr(subprocess, "Popen", lambda *args, **kwargs: fake_proc)
+
+    result = run_provider_request(
+        "codex",
+        RequestPayload(prompt="Тест", output_format="short"),
+        CliProviderConfig(enabled=True, model="gpt-6.1-terra"),
+    )
+    assert result.ok is False
+    assert result.error == "ERROR: Quota exceeded for current billing period"
+
+
+def test_extract_error_fallbacks_and_truncation() -> None:
+    only_banner = "OpenAI Codex v0.42.0\n--------\nworkdir: C:\\tmp\nmodel: gpt-6.1-terra\n"
+    assert cli_runner._extract_error(1, only_banner, "") == "OpenAI Codex v0.42.0"
+    assert (
+        cli_runner._extract_error(1, only_banner, "Details\nUnauthorized API key")
+        == "Unauthorized API key"
+    )
+    assert cli_runner._extract_error(2, "\x1b[31m   \x1b[0m", "") == "Код выхода 2"
+
+    long_error = "ERROR: " + "z" * 200
+    truncated = cli_runner._extract_error(1, long_error, "")
+    assert len(truncated) <= 160
+    assert truncated.endswith("…")

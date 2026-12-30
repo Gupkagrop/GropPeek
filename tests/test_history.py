@@ -129,3 +129,74 @@ def test_history_search_configure_and_export_markdown(tmp_path: Path) -> None:
 
     empty_md = store.export_markdown([])
     assert "История" in empty_md
+
+
+def test_merge_from_disk_order_dedup_and_limit(tmp_path: Path) -> None:
+    import json
+
+    history_path = tmp_path / "history.json"
+    disk_payload = [
+        {
+            "id": "shared",
+            "timestamp": "10:00:00",
+            "preset_name": "С диска старый",
+            "capture_mode": "fullscreen",
+            "results": [],
+        },
+        {
+            "id": "disk-1",
+            "timestamp": "09:59:00",
+            "preset_name": "Диск 1",
+            "capture_mode": "fullscreen",
+            "results": [],
+        },
+        {
+            "id": "disk-2",
+            "timestamp": "09:58:00",
+            "preset_name": "Диск 2",
+            "capture_mode": "fullscreen",
+            "results": [],
+        },
+    ]
+    history_path.write_text(json.dumps(disk_payload, ensure_ascii=False), encoding="utf-8")
+
+    store = HistoryStore(max_items=3, path=history_path, persist=True)
+    # Очистим только память через имитацию несинхронного состояния: добавим новую запись
+    # и проверим, что после подмены содержимого диска приоритет у памяти.
+    store.clear()
+    mem_first = store.add("В памяти 1", "region", [])
+    # Заменяем файл на диске данными, включающими дубликат mem_first.id
+    disk_payload[0]["id"] = mem_first.id
+    history_path.write_text(json.dumps(disk_payload, ensure_ascii=False), encoding="utf-8")
+
+    store.merge_from_disk()
+    items = store.items()
+    assert [e.id for e in items] == [mem_first.id, "disk-1", "disk-2"]
+    assert items[0].preset_name == "В памяти 1"
+
+    saved_raw = json.loads(history_path.read_text(encoding="utf-8"))
+    assert [item["id"] for item in saved_raw] == [mem_first.id, "disk-1", "disk-2"]
+
+    # Проверяем усечение по max_items при добавлении ещё одной записи с диска
+    mem_second = store.add("В памяти 2", "region", [])
+    store.merge_from_disk()
+    assert len(store.items()) == 3
+    assert store.items()[0].id == mem_second.id
+
+
+def test_merge_from_disk_handles_missing_and_corrupt_file(tmp_path: Path) -> None:
+    missing_path = tmp_path / "missing.json"
+    store = HistoryStore(max_items=10, path=missing_path, persist=False)
+    entry = store.add("Запись", "fullscreen", [])
+    store.merge_from_disk()
+    assert [e.id for e in store.items()] == [entry.id]
+    assert not missing_path.exists()
+
+    corrupt_path = tmp_path / "corrupt.json"
+    corrupt_path.write_text("{broken json", encoding="utf-8")
+    store_corrupt = HistoryStore(max_items=10, path=corrupt_path, persist=True)
+    kept = store_corrupt.add("Живая запись", "region", [])
+    corrupt_path.write_text("{broken again", encoding="utf-8")
+    store_corrupt.merge_from_disk()
+    assert [e.id for e in store_corrupt.items()] == [kept.id]
+    assert "Живая запись" in corrupt_path.read_text(encoding="utf-8")
